@@ -28,3 +28,9 @@ pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
 pub fn paint_cover(ui: &mut Ui, rect: Rect, tex: &egui::TextureHandle) {
     ui.put(rect, egui::Image::new(tex).fit_to_exact_size(rect.size()));
 }
+
+/// A keycap for a typed character, such as `f` or `?` (`shift` adds Shift), when egui knows the key.
+pub fn shortcut(key: &str, shift: bool) -> Option<egui::KeyboardShortcut> {
+    let key = egui::Key::from_name(&key.to_uppercase())?;
+    Some(egui::KeyboardShortcut::new(if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE }, key))
+}

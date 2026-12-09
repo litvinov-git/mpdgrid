@@ -1,8 +1,10 @@
-//! Albums: one per directory in the MPD database, with sorting and searching.
+//! Albums: one per directory in the MPD database, with their sort orders and fuzzy search.
 
 use crate::covers::Cover;
 use mpd::{Client, Song};
+use nucleo_matcher::{Config, Matcher, Utf32Str, pattern::{CaseMatching, Normalization, Pattern}};
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 pub struct Album {
@@ -14,42 +16,75 @@ pub struct Album {
     pub added: String,
     pub files: Vec<String>,
     pub cover: Cover,
+    /// "artist album year", lowercase: what a search matches against.
     search: String,
 }
 
-impl Album {
-    /// True if every term occurs in "artist album year".
-    pub fn matches(&self, terms: &[String]) -> bool {
-        terms.iter().all(|t| self.search.contains(t.as_str()))
-    }
+/// The albums matching `query` loosely (its letters in order, as in a fuzzy finder), best match first.
+pub fn search<'a>(albums: &'a [Album], query: &str) -> Vec<&'a Album> {
+    let mut matcher = Matcher::new(Config::DEFAULT);
+    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+    let mut buf = Vec::new();
+    let mut scored: Vec<(u32, &Album)> = albums
+        .iter()
+        .filter_map(|a| pattern.score(Utf32Str::new(&a.search, &mut buf), &mut matcher).map(|score| (score, a)))
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().map(|(_, a)| a).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Sort {
     Artist,
-    Album,
+    Title,
     Year,
     Added,
+    Random,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::Artist, Sort::Album, Sort::Year, Sort::Added];
+    pub const ALL: [Sort; 5] = [Sort::Artist, Sort::Title, Sort::Year, Sort::Added, Sort::Random];
 
     pub fn label(self) -> &'static str {
         match self {
-            Sort::Artist => "Artist",
-            Sort::Album => "Album",
-            Sort::Year => "Year",
-            Sort::Added => "Recently added",
+            Sort::Artist => "artist",
+            Sort::Title => "title",
+            Sort::Year => "year",
+            Sort::Added => "new",
+            Sort::Random => "random",
         }
     }
 
-    pub fn apply(self, v: &mut [&Album]) {
+    /// The letter that picks this order in the sort list.
+    pub fn key(self) -> char {
+        match self {
+            Sort::Artist => 'a',
+            Sort::Title => 't',
+            Sort::Year => 'y',
+            Sort::Added => 'n',
+            Sort::Random => 'x',
+        }
+    }
+
+    pub fn from_key(c: char) -> Option<Sort> {
+        Sort::ALL.into_iter().find(|s| s.key() == c)
+    }
+
+    /// Sorts `v`, then reverses it if asked. `seed` picks the shuffle for `Random`.
+    pub fn apply(self, v: &mut [&Album], reverse: bool, seed: u64) {
         match self {
             Sort::Artist => v.sort_by_cached_key(|a| (a.artist.to_lowercase(), a.year.clone(), a.name.to_lowercase())),
-            Sort::Album => v.sort_by_cached_key(|a| a.name.to_lowercase()),
+            Sort::Title => v.sort_by_cached_key(|a| a.name.to_lowercase()),
             Sort::Year => v.sort_by_cached_key(|a| (a.year.clone(), a.artist.to_lowercase(), a.name.to_lowercase())),
             Sort::Added => v.sort_by(|a, b| b.added.cmp(&a.added)),
+            Sort::Random => v.sort_by_cached_key(|a| {
+                let mut h = DefaultHasher::new();
+                (seed, &a.dir).hash(&mut h);
+                h.finish()
+            }),
+        }
+        if reverse {
+            v.reverse();
         }
     }
 }

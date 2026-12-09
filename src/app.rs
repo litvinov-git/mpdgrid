@@ -1,5 +1,6 @@
+use fastframe_ui::{Command, CommandDialog, CommandItem};
 use crate::{
-    backend::Backend, config::Config, covers::Covers,
+    backend::Backend, config::{Config, Keys}, covers::Covers,
     layout::{self, Layout}, pages::{albums, now_playing}, playbar, state::{self, State},
 };
 
@@ -11,6 +12,9 @@ pub struct App {
     /// Tab presses seen since the last frame: +1 per Tab, -1 per Shift+Tab.
     tab: i32,
     albums: albums::State,
+    keys: Keys,
+    /// The keybinds list is open.
+    help: bool,
     playbar: playbar::State,
     now_playing_scale: f32,
     /// What is saved between runs: the last layout, and the last scale when the config sets none.
@@ -27,7 +31,7 @@ impl App {
         let layout = state.layout.filter(|l| cfg.layouts.contains(l)).unwrap_or(cfg.layouts[0]);
         Self {
             backend, covers: Covers::new(cfg.mpd_addr.clone()), layout, layouts: cfg.layouts.clone(), tab: 0,
-            albums: Default::default(), playbar: Default::default(), now_playing_scale: cfg.now_playing_scale,
+            albums: Default::default(), keys: cfg.keys.clone(), help: false, playbar: Default::default(), now_playing_scale: cfg.now_playing_scale,
             state, remember_zoom: cfg.ui_scale.is_none(), zoom, scrolling: Default::default(),
         }
     }
@@ -92,6 +96,19 @@ impl eframe::App for App {
         self.tab = 0;
         let shown = if current.is_some() { self.layout } else { Layout::Albums };
 
+        // Typed keys: an open prompt takes them all; otherwise the help key opens the keybinds list, and
+        // the album grid (when it is on screen) gets the rest. Nothing reaches the grid under the list.
+        let grid_shown = shown != Layout::NowPlaying;
+        for event in ui.input(|i| i.events.clone()) {
+            if grid_shown && self.albums.prompting() {
+                self.albums.handle(&event, &self.keys);
+            } else if matches!(&event, egui::Event::Text(t) if *t == self.keys.help) {
+                self.help = !self.help;
+            } else if grid_shown && !self.help {
+                self.albums.handle(&event, &self.keys);
+            }
+        }
+
         // Panels first, so the page gets what is left.
         if let (Some(song), Some(status)) = (current, &status) {
             egui::Panel::bottom("playbar").show(ui, |ui| {
@@ -128,7 +145,7 @@ impl eframe::App for App {
                 } else {
                     egui::Panel::top("now_playing").exact_size(avail.y / 2.0)
                 };
-                // Same frame (margins) as the grid's central panel, so the cover lines up with the top buttons.
+                // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
                 let frame = egui::Frame::central_panel(ui.style());
                 panel.resizable(false).frame(frame).show(ui, |ui| now_playing(ui, &mut self.covers, song));
                 egui::CentralPanel::default().show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
@@ -137,5 +154,33 @@ impl eframe::App for App {
                 egui::CentralPanel::default().show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
             }
         }
+
+        self.keybinds(ui.ctx());
+    }
+}
+
+impl App {
+    /// The keybinds, as a FastFrame command palette without a search field; Escape or a click outside closes it.
+    fn keybinds(&mut self, ctx: &egui::Context) {
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        let k = &self.keys;
+        let typed = |label: &str, key: &str| match crate::pages::shortcut(key, false) {
+            Some(s) => CommandItem::new(label).shortcut(s),
+            None => CommandItem::new(format!("{label} ({key})")),
+        };
+        let fixed = |label: &str, mods: Modifiers, key: Key| CommandItem::new(label).shortcut(KeyboardShortcut::new(mods, key));
+        let palette = Command::new("keybinds").searchable(false).items([
+            typed("Search albums", &k.search),
+            typed("Sort albums", &k.sort),
+            typed("Show this list", &k.help),
+            fixed("Next layout", Modifiers::NONE, Key::Tab),
+            fixed("Previous layout", Modifiers::SHIFT, Key::Tab),
+            fixed("Back to the albums", Modifiers::NONE, Key::Escape),
+            fixed("Zoom in", Modifiers::CTRL, Key::Plus),
+            fixed("Zoom out", Modifiers::CTRL, Key::Minus),
+        ]);
+        let mut open = self.help;
+        CommandDialog::new(&mut open).show(ctx, palette);
+        self.help = open;
     }
 }

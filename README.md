@@ -1,5 +1,5 @@
 # mpdgrid
-A dead simple (~1100 lines) and gravely fast (~100 ms to a window once the cover cache is warm) music player for people who listen in albums. Configurable keybinds soon.
+A dead simple (~1100 lines) and gravely fast (~100 ms to a window once the cover cache is warm) music player for people who listen in albums.
 
 ![mpdgrid showing the album grid next to the now playing page](screenshot.png)
 
@@ -8,7 +8,7 @@ Almost no music players that I found were simple enough and focused on albums. M
 ## How?
 Technically, this is an mpd frontend (so not an actual player) built on rust, egui and fastframe. It has a simple config and caches the album covers to launch instantly. I chose the stack (based on my experience with other apps built on it, not on hype), and made Claude write it in a couple of hours. I didn't write the full spec at once, so it was built over multiple prompts under active supervision. It's a tool I wanted for my own use, shared in case it is useful to someone else.
 ## What next?
-I am going to add some more features and then maintain it. The main focus now is the keybinds, then the Android app probably. Feature requests and PRs are welcome. You can implement a feature with your own agent, or make it open an issue in this repo. Handcoding would also be welcome, and I hope we will have time for more of it.
+I am going to add some more features and then maintain it. The main focus now is more keybinds, then the Android app probably. Feature requests and PRs are welcome. You can implement a feature with your own agent, or make it open an issue in this repo. Handcoding would also be welcome, and I hope we will have time for more of it.
 ## Usage
 You need a running MPD with your music in its database, and a recent Rust toolchain (FastFrame needs Rust 1.98+).
 
@@ -16,4 +16,4 @@ You need a running MPD with your music in its database, and a recent Rust toolch
 cargo run --release
 ```
 
-On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`. Click the bar at the bottom to open the now playing page, and press Tab to cycle the layouts (albums, now playing, both).
+On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`. Click the bar at the bottom to open the now playing page, and press Tab to cycle the layouts (albums, now playing, both). On the album grid, `f` opens a search field that fuzzy-filters the albums (Enter keeps the filter, Esc clears it), `s` opens the sort options (a letter each, and `r` reverses) and `?` lists the keybinds. The three keys can be changed in the `[keys]` section of the config.

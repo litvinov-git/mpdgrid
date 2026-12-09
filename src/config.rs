@@ -9,6 +9,39 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
+/// Single-character keybinds.
+#[derive(Clone, Deserialize)]
+#[serde(default)]
+pub struct Keys {
+    /// Opens the search prompt on the album grid.
+    pub search: String,
+    /// Opens the sort prompt on the album grid.
+    pub sort: String,
+    /// Shows the list of keybinds.
+    pub help: String,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Self { search: "f".into(), sort: "s".into(), help: "?".into() }
+    }
+}
+
+impl Keys {
+    fn check(&self) -> Result<(), String> {
+        let all = [("search", &self.search), ("sort", &self.sort), ("help", &self.help)];
+        for (name, key) in all {
+            if key.chars().count() != 1 || key.chars().any(char::is_control) {
+                return Err(format!("keys.{name} must be a single character, not {key:?}"));
+            }
+        }
+        if self.search == self.sort || self.search == self.help || self.sort == self.help {
+            return Err("keys.search, keys.sort and keys.help must all be different".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -21,6 +54,7 @@ pub struct Config {
     pub now_playing_scale: f32,
     /// The layouts Tab cycles through, in order. Leave one out to disable it.
     pub layouts: Vec<Layout>,
+    pub keys: Keys,
 }
 
 impl Default for Config {
@@ -31,6 +65,7 @@ impl Default for Config {
             ui_scale: None,
             now_playing_scale: 1.0,
             layouts: Layout::ALL.to_vec(),
+            keys: Keys::default(),
         }
     }
 }
@@ -49,6 +84,12 @@ now_playing_scale = 1.0
 # Layouts that Tab cycles through, in order: \"albums\", \"now_playing\", \"split\".
 # Remove one to disable it. The last layout used is remembered.
 layouts = [\"albums\", \"now_playing\", \"split\"]
+
+# Single characters, used on the album grid. Search and sort open a prompt; help lists the keybinds.
+[keys]
+search = \"f\"
+sort = \"s\"
+help = \"?\"
 ";
 
 impl Config {
@@ -74,6 +115,7 @@ impl Config {
         if cfg.layouts.is_empty() {
             return Err(format!("{}: `layouts` must list at least one layout", path.display()));
         }
+        cfg.keys.check().map_err(|e| format!("{}: {e}", path.display()))?;
         cfg.ui_scale = cfg.ui_scale.map(|s| s.clamp(0.5, 4.0));
         cfg.now_playing_scale = cfg.now_playing_scale.clamp(0.25, 4.0);
         Ok(cfg)
@@ -84,5 +126,26 @@ fn expand_home(p: PathBuf) -> PathBuf {
     match (p.strip_prefix("~"), dirs::home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),
         _ => p,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_file_is_valid() {
+        let cfg: Config = toml::from_str(DEFAULT_FILE).unwrap();
+        assert!(cfg.keys.check().is_ok());
+        assert_eq!((cfg.keys.search.as_str(), cfg.keys.help.as_str()), ("f", "?"));
+    }
+
+    #[test]
+    fn keys_must_be_single_distinct_characters() {
+        let keys = |s: &str, o: &str, h: &str| Keys { search: s.into(), sort: o.into(), help: h.into() };
+        assert!(keys("ff", "s", "?").check().is_err());
+        assert!(keys("", "s", "?").check().is_err());
+        assert!(keys("f", "f", "?").check().is_err());
+        assert!(keys("/", "s", "h").check().is_ok());
     }
 }
