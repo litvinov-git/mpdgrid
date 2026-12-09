@@ -1,5 +1,5 @@
 # mpdgrid
-A dead simple (~1100 lines) and gravely fast (~150 ms to a window) music player for people who listen in albums. Configurable keybinds soon.
+A dead simple (~1100 lines) and gravely fast (~150 ms to a window once the cover cache is warm) music player for people who listen in albums. Configurable keybinds soon.
 
 ![mpdgrid showing the album grid next to the now playing page](screenshot.png)
 
