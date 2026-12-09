@@ -1,0 +1,126 @@
+//! Bottom bar shown on every page: seekable progress line, play/pause and the song name.
+//! Clicking the song name opens / closes the Now playing page.
+
+use crate::{backend::{Backend, Cmd}, pages::{fmt_time, paint_text}};
+use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
+use mpd::{Song, State as Play, Status};
+
+const BAR_H: f32 = 4.0;
+const ROW_H: f32 = 36.0;
+const TIME_W: f32 = 110.0;
+const NAME_LIFT: f32 = 2.0;
+
+#[derive(Default)]
+pub struct State {
+    /// Position (seconds) while the user is dragging the progress line.
+    drag: Option<f32>,
+}
+
+/// Returns true when the song name was clicked.
+pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Song, backend: &Backend) -> bool {
+    let total = status.duration.map_or(0.0, |d| d.as_secs_f32());
+    let elapsed = status.elapsed.map_or(0.0, |d| d.as_secs_f32());
+    let pos = st.drag.unwrap_or(elapsed);
+
+    progress(ui, st, pos, total, backend);
+
+    let mut open = false;
+    ui.horizontal(|ui| {
+        if icon_button(ui, Icon::Prev, false).on_hover_text("Previous").clicked() {
+            backend.send(Cmd::Prev);
+        }
+        let (icon, tip) = if status.state == Play::Play { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+        if icon_button(ui, icon, true).on_hover_text(tip).clicked() {
+            backend.send(Cmd::Toggle);
+        }
+        if icon_button(ui, Icon::Next, false).on_hover_text("Next").clicked() {
+            backend.send(Cmd::Next);
+        }
+        ui.add_space(8.0);
+        let w = (ui.available_width() - TIME_W).max(0.0);
+        open = name(ui, &song_name(song), w);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.weak(format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64)));
+        });
+    });
+    open
+}
+
+fn progress(ui: &mut Ui, st: &mut State, pos: f32, total: f32, backend: &Backend) {
+    // The hit area is taller than the line so it is easy to grab.
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::click_and_drag());
+    if (resp.dragged() || resp.clicked()) && total > 0.0 {
+        if let Some(p) = resp.interact_pointer_pos() {
+            st.drag = Some(((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * total);
+        }
+    }
+    if resp.drag_stopped() || resp.clicked() {
+        if let Some(secs) = st.drag.take() {
+            backend.send(Cmd::Seek(secs as f64));
+        }
+    }
+    let line = egui::Rect::from_center_size(rect.center(), vec2(rect.width(), BAR_H));
+    let frac = if total > 0.0 { (pos / total).clamp(0.0, 1.0) } else { 0.0 };
+    let v = ui.visuals();
+    let (track, fill) = (v.widgets.inactive.bg_fill, v.text_color());
+    ui.painter().rect_filled(line, 0.0, track);
+    ui.painter().rect_filled(line.with_max_x(line.left() + line.width() * frac), 0.0, fill);
+}
+
+/// A click target `w` wide with the name truncated to fit.
+fn name(ui: &mut Ui, text: &str, w: f32) -> bool {
+    let resp = ui.allocate_response(vec2(w, ROW_H), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let color = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+    let size = TextStyle::Body.resolve(ui.style()).size * 1.2;
+    // The line box sits low next to the icons, so nudge the text up to look centred.
+    paint_text(ui, resp.rect.shrink2(vec2(8.0, 0.0)).translate(vec2(0.0, -NAME_LIFT)), text, size, color);
+    resp.clicked()
+}
+
+fn song_name(s: &Song) -> String {
+    let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
+    match &s.artist {
+        Some(a) => format!("{title} — {a}"),
+        None => title,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Prev,
+    Play,
+    Pause,
+    Next,
+}
+
+/// Square icon button drawn with shapes, so it needs no icon font. `filled` is the main (play/pause) button.
+fn icon_button(ui: &mut Ui, icon: Icon, filled: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ROW_H, ROW_H), Sense::click());
+    let v = ui.visuals();
+    let (bg, fg) = match (filled, resp.hovered()) {
+        (true, false) => (Some(v.text_color()), v.window_fill),
+        (true, true) => (Some(v.strong_text_color()), v.window_fill),
+        (false, true) => (Some(v.widgets.hovered.bg_fill), v.strong_text_color()),
+        (false, false) => (None, v.text_color()),
+    };
+    if let Some(bg) = bg {
+        ui.painter().rect_filled(rect, 0.0, bg);
+    }
+    paint_icon(ui, rect, icon, fg);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn paint_icon(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
+    let (c, h) = (rect.center(), rect.height() * 0.2); // h: half the icon height
+    let tri = |tip: Pos2, base_x: f32| {
+        Shape::convex_polygon(vec![pos2(base_x, c.y - h), tip, pos2(base_x, c.y + h)], color, Stroke::NONE)
+    };
+    let bar = |x: f32, w: f32| Shape::rect_filled(Rect::from_min_max(pos2(x, c.y - h), pos2(x + w, c.y + h)), 0.0, color);
+    let shapes = match icon {
+        Icon::Play => vec![tri(pos2(c.x + h, c.y), c.x - h * 0.8)],
+        Icon::Pause => vec![bar(c.x - h * 0.8, h * 0.6), bar(c.x + h * 0.2, h * 0.6)],
+        Icon::Prev => vec![bar(c.x - h, h * 0.3), tri(pos2(c.x - h * 0.6, c.y), c.x + h)],
+        Icon::Next => vec![bar(c.x + h * 0.7, h * 0.3), tri(pos2(c.x + h * 0.6, c.y), c.x - h)],
+    };
+    ui.painter().extend(shapes);
+}

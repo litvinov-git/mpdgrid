@@ -1,0 +1,29 @@
+//! Dark, square-cornered look: one palette for every FastFrame component and egui's own widgets,
+//! drawn in the system's own UI font (with installed fonts for scripts it lacks).
+
+use egui::Color32;
+use fastframe_ui::{BaseColors, Colors, Look, Shape, Theme};
+
+pub fn install(ctx: &egui::Context) {
+    // Platform UI font + installed fallbacks (CJK, Arabic, ...); egui's bundled fonts if none is found.
+    fastframe_fonts::FontSetup::default().install(ctx);
+    let rgb = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+    let base = BaseColors {
+        window: rgb(0x0a0a0b),
+        panel: rgb(0x111113),
+        surface: rgb(0x18181b),
+        surface_hover: rgb(0x232327),
+        surface_active: rgb(0x2d2d32),
+        outline: rgb(0x2a2a2f),
+        text: rgb(0xe4e4e7),
+        secondary: rgb(0x8b8b94),
+        accent: rgb(0xe4e4e7),
+        accent_hover: rgb(0xffffff),
+        on_accent: rgb(0x0a0a0b),
+        ..BaseColors::neutral(true)
+    };
+    let theme = Theme::uniform("mpdgrid", Colors::from_base("mpdgrid", true, &base));
+    let shape = Shape { radius: 0.0, radius_lg: 0.0, ..Shape::default() };
+    fastframe_ui::set_look(ctx, Look::new("mpdgrid", shape).with_theme(theme).egui_visuals(true));
+    ctx.set_theme(egui::Theme::Dark);
+}
