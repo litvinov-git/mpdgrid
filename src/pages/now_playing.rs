@@ -1,9 +1,10 @@
 //! Now playing: the album cover and the queue. Wide window: cover left, tracks right.
 //! Tall window: cover on top, tracks below.
 
-use super::{fmt_time, hrule, paint_cover, paint_placeholder, paint_text, vrule};
+use super::{paint_cover, fmt_time, paint_placeholder, paint_text};
 use crate::{backend::{Backend, Cmd}, covers::{Cover, Covers}, library::Album};
-use egui::{RichText, ScrollArea, Sense, Ui, vec2};
+use egui::{RichText, Sense, Ui, vec2};
+use fastframe_ui::Scrollable;
 use mpd::Song;
 use std::path::Path;
 
@@ -22,17 +23,12 @@ pub fn show(ui: &mut Ui, albums: &[Album], queue: &[Song], current: &Song, scale
         let side = avail.y.min(avail.x * 0.5);
         ui.horizontal_top(|ui| {
             draw_cover(ui, &cover, side, covers);
-            // A thin vertical rule between the cover and the tracks.
-            ui.add_space(4.0);
-            vrule(ui, avail.y);
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| tracks(ui, queue, current, scale, backend)));
         });
     } else {
         let side = avail.x.min(avail.y * 0.55);
         ui.vertical_centered(|ui| draw_cover(ui, &cover, side, covers));
-        ui.add_space(8.0);
-        hrule(ui);
         tracks(ui, queue, current, scale, backend);
     }
 }
@@ -51,19 +47,16 @@ fn tracks(ui: &mut Ui, queue: &[Song], current: &Song, scale: f32, backend: &Bac
     let base = egui::TextStyle::Body.resolve(ui.style()).size;
     let size = base + ((ui.available_width() / 30.0).clamp(base, 2.0 * base) - base) * SCALING;
     let size = size * scale; // config: now_playing_scale
-    // Same gap above the heading as below it (up to the rule under it).
-    let gap = size * 0.85;
-    ui.add_space(gap);
+    ui.add_space(size * 0.5); // the heading sits close to the cover
     let album = current.tags.iter().find(|(k, _)| k == "Album").map(|(_, v)| v.as_str()).unwrap_or("");
     ui.vertical_centered(|ui| {
         ui.add(egui::Label::new(RichText::new(album).size(size * 1.2).strong()).truncate());
         ui.add(egui::Label::new(RichText::new(current.artist.clone().unwrap_or_default()).size(size * 0.85).weak()).truncate());
     });
-    ui.add_space(gap);
-    hrule(ui);
+    ui.add_space(size * 1.15);
 
     let playing = current.place.map(|p| p.pos);
-    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+    Scrollable::vertical().auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (i, s) in queue.iter().enumerate() {
             let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());

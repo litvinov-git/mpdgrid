@@ -2,8 +2,8 @@
 
 use super::{paint_cover, paint_placeholder};
 use crate::{backend::{Backend, Cmd}, covers::Covers, library::{Album, Sort}};
-use egui::{Event, Key, RichText, ScrollArea, Sense, Ui, vec2};
-use fastframe_ui::{Button, ButtonGroup};
+use egui::{Event, Key, RichText, Sense, Ui, vec2};
+use fastframe_ui::{Button, ButtonGroup, Scrollable};
 
 /// Smallest cover edge; covers grow from here so the columns fill the whole width.
 const MIN_COVER: f32 = 180.0;
@@ -53,8 +53,14 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     let cols = ((width + gap) / (MIN_COVER + gap)).floor().max(1.0) as usize;
     let side = ((width - gap * (cols - 1) as f32) / cols as f32).floor().max(1.0);
     let rows = list.len().div_ceil(cols);
-    ScrollArea::vertical().auto_shrink(false).show_rows(ui, side + TEXT_H, rows, |ui, range| {
-        for r in range {
+    // Only the rows in view are laid out: skip down to the first visible one and stop after the last.
+    let pitch = side + TEXT_H + ui.spacing().item_spacing.y;
+    Scrollable::vertical().auto_shrink(false).show_viewport(ui, |ui, view| {
+        let first = ((view.min.y / pitch).floor().max(0.0) as usize).min(rows);
+        let last = ((view.max.y / pitch).ceil().max(0.0) as usize).min(rows);
+        ui.set_height((rows as f32 * pitch - ui.spacing().item_spacing.y).max(0.0));
+        ui.add_space(first as f32 * pitch);
+        for r in first..last {
             ui.horizontal_top(|ui| {
                 for a in list.iter().skip(r * cols).take(cols) {
                     if cell(ui, a, side, covers) {

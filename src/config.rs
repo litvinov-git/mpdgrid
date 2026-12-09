@@ -4,6 +4,11 @@ use crate::layout::Layout;
 use serde::Deserialize;
 use std::path::PathBuf;
 
+/// mpdgrid's config, state and cache folders (`~/.config/mpdgrid`, `~/.local/state/mpdgrid`, `~/.cache/mpdgrid` on Linux).
+pub fn dirs() -> Option<fastframe_dirs::Dirs> {
+    fastframe_dirs::Dirs::platform("", "", "mpdgrid")
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -53,7 +58,7 @@ impl Config {
             Some(path) if !path.exists() => return Err(format!("{}: no such file", path.display())),
             Some(path) => path,
             None => {
-                let path = dirs::config_dir().unwrap_or_default().join("mpdgrid/config.toml");
+                let path = dirs().map(|d| d.config).unwrap_or_default().join("config.toml");
                 if !path.exists() {
                     if let Some(dir) = path.parent() {
                         let _ = std::fs::create_dir_all(dir);

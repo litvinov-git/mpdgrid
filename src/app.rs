@@ -17,6 +17,8 @@ pub struct App {
     state: State,
     remember_zoom: bool,
     zoom: f32,
+    /// Wheel and touchpad scrolling that feels like the platform's.
+    scrolling: fastframe_scroll::Scrolling,
 }
 
 impl App {
@@ -26,7 +28,7 @@ impl App {
         Self {
             backend, covers: Covers::new(cfg.mpd_addr.clone()), layout, layouts: cfg.layouts.clone(), tab: 0,
             albums: Default::default(), playbar: Default::default(), now_playing_scale: cfg.now_playing_scale,
-            state, remember_zoom: cfg.ui_scale.is_none(), zoom,
+            state, remember_zoom: cfg.ui_scale.is_none(), zoom, scrolling: Default::default(),
         }
     }
 
@@ -58,6 +60,8 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // First thing in the frame, before any scroll area reads the input.
+        self.scrolling.apply(ui.ctx());
         // Ctrl +/- changes egui's zoom factor; remember it for the next start unless the config sets one.
         let zoom = ui.ctx().zoom_factor();
         if (zoom - self.zoom).abs() > 1e-3 {

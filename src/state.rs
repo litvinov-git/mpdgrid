@@ -12,7 +12,7 @@ pub struct State {
 }
 
 fn path() -> Option<PathBuf> {
-    Some(dirs::state_dir().or_else(dirs::data_local_dir)?.join("mpdgrid/state.toml"))
+    Some(crate::config::dirs()?.state.join("state.toml"))
 }
 
 pub fn load() -> State {

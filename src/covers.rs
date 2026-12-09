@@ -41,7 +41,7 @@ pub struct Covers {
 impl Covers {
     pub fn new(addr: String) -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { addr, disk: dirs::cache_dir().map(|d| d.join("mpdgrid/covers")), cache: HashMap::new(), pending: HashSet::new(), queue: Default::default(), started: false, tx, rx }
+        Self { addr, disk: crate::config::dirs().map(|d| d.cache.join("covers")), cache: HashMap::new(), pending: HashSet::new(), queue: Default::default(), started: false, tx, rx }
     }
 
     /// Returns the texture if loaded; otherwise queues it for loading and returns None.

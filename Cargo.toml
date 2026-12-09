@@ -8,6 +8,9 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "wayl
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-dirs = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
 fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", default-features = false }
 mpd = "0.1"
 serde = { version = "1", features = ["derive"] }
