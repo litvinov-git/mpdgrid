@@ -3,7 +3,7 @@
 use super::{paint_cover, paint_placeholder};
 use crate::{backend::{Backend, Cmd}, covers::Covers, library::{Album, Sort}};
 use egui::{Event, Key, RichText, ScrollArea, Sense, Ui, vec2};
-use fastframe_ui::Button;
+use fastframe_ui::{Button, ButtonGroup};
 
 /// Smallest cover edge; covers grow from here so the columns fill the whole width.
 const MIN_COVER: f32 = 180.0;
@@ -25,11 +25,14 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     type_to_search(ui, &mut st.query);
 
     ui.horizontal(|ui| {
-        for s in Sort::ALL {
-            let b = if s == st.sort { Button::primary(s.label()) } else { Button::new(s.label()) };
-            if ui.add(b).clicked() {
-                st.sort = s;
-            }
+        // One joined strip; the selected sort is the highlighted button.
+        let mut selected = vec![Sort::ALL.iter().position(|s| *s == st.sort).unwrap_or(0)];
+        let group = ButtonGroup::new()
+            .buttons(Sort::ALL.iter().map(|s| if *s == st.sort { Button::primary(s.label()) } else { Button::new(s.label()) }))
+            .selection(&mut selected)
+            .show(ui);
+        if let Some(i) = group.clicked {
+            st.sort = Sort::ALL[i];
         }
         ui.add_space(8.0);
         let query = if st.query.is_empty() {

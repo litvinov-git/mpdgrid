@@ -3,9 +3,9 @@
 
 use crate::{backend::{Backend, Cmd}, pages::{fmt_time, paint_text}};
 use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
+use fastframe_ui::Slider;
 use mpd::{Song, State as Play, Status};
 
-const BAR_H: f32 = 4.0;
 const ROW_H: f32 = 36.0;
 const TIME_W: f32 = 110.0;
 const NAME_LIFT: f32 = 2.0;
@@ -47,24 +47,22 @@ pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Song, backend: 
 }
 
 fn progress(ui: &mut Ui, st: &mut State, pos: f32, total: f32, backend: &Backend) {
-    // The hit area is taller than the line so it is easy to grab.
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::click_and_drag());
-    if (resp.dragged() || resp.clicked()) && total > 0.0 {
-        if let Some(p) = resp.interact_pointer_pos() {
-            st.drag = Some(((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * total);
-        }
+    // FastFrame's slider: click or drag to seek; the seek is sent once the pointer is let go.
+    let mut value = pos.min(total);
+    let slider = Slider::new(&mut value, 0.0..=total.max(1.0))
+        .length(ui.available_width())
+        .thumb_on_hover(true)
+        .disabled(total <= 0.0)
+        .label("Position");
+    let resp = ui.add(slider);
+    if resp.changed() {
+        st.drag = Some(value);
     }
-    if resp.drag_stopped() || resp.clicked() {
+    if Slider::committed(&resp) {
         if let Some(secs) = st.drag.take() {
             backend.send(Cmd::Seek(secs as f64));
         }
     }
-    let line = egui::Rect::from_center_size(rect.center(), vec2(rect.width(), BAR_H));
-    let frac = if total > 0.0 { (pos / total).clamp(0.0, 1.0) } else { 0.0 };
-    let v = ui.visuals();
-    let (track, fill) = (v.widgets.inactive.bg_fill, v.text_color());
-    ui.painter().rect_filled(line, 0.0, track);
-    ui.painter().rect_filled(line.with_max_x(line.left() + line.width() * frac), 0.0, fill);
 }
 
 /// A click target `w` wide with the name truncated to fit.
