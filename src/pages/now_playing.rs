@@ -4,7 +4,7 @@
 use super::{paint_cover, fmt_time, paint_placeholder, paint_text};
 use crate::{backend::{Backend, Cmd}, covers::{Cover, Covers}, library::Album};
 use egui::{RichText, Sense, Ui, vec2};
-use fastframe_ui::Scrollable;
+use fastframe_ui::VirtualList;
 use mpd::Song;
 use std::path::Path;
 
@@ -56,14 +56,12 @@ fn tracks(ui: &mut Ui, queue: &[Song], current: &Song, scale: f32, backend: &Bac
     ui.add_space(size * 1.15);
 
     let playing = current.place.map(|p| p.pos);
-    Scrollable::vertical().auto_shrink(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, s) in queue.iter().enumerate() {
-            let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
-            let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-            if row(ui, size, i + 1, &title, &len, playing == Some(i as u32)) {
-                backend.send(Cmd::PlayPos(i as u32));
-            }
+    VirtualList::new(queue.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false)).show(ui, |ui, i| {
+        let s = &queue[i];
+        let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
+        let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
+        if row(ui, size, i + 1, &title, &len, playing == Some(i as u32)) {
+            backend.send(Cmd::PlayPos(i as u32));
         }
     });
 }
