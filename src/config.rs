@@ -47,16 +47,22 @@ layouts = [\"albums\", \"now_playing\", \"split\"]
 ";
 
 impl Config {
-    pub fn load() -> Result<Self, String> {
-        let path = std::env::args_os().nth(1).map(PathBuf::from).unwrap_or_else(|| {
-            dirs::config_dir().unwrap_or_default().join("mpdgrid/config.toml")
-        });
-        if !path.exists() {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
+    /// Loads the file at `explicit`, which must exist, or the default one, which is created if missing.
+    pub fn load(explicit: Option<PathBuf>) -> Result<Self, String> {
+        let path = match explicit {
+            Some(path) if !path.exists() => return Err(format!("{}: no such file", path.display())),
+            Some(path) => path,
+            None => {
+                let path = dirs::config_dir().unwrap_or_default().join("mpdgrid/config.toml");
+                if !path.exists() {
+                    if let Some(dir) = path.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    let _ = std::fs::write(&path, DEFAULT_FILE);
+                }
+                path
             }
-            let _ = std::fs::write(&path, DEFAULT_FILE);
-        }
+        };
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         cfg.music_dir = expand_home(cfg.music_dir);

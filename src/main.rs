@@ -1,5 +1,6 @@
 mod app;
 mod backend;
+mod cli;
 mod config;
 mod covers;
 mod layout;
@@ -10,7 +11,22 @@ mod state;
 mod theme;
 
 fn main() -> eframe::Result {
-    let cfg = config::Config::load().unwrap_or_else(|e| {
+    let config = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Cli::Run { config }) => config,
+        Ok(cli::Cli::Help) => {
+            print!("mpdgrid {}\n{}", env!("CARGO_PKG_VERSION"), cli::USAGE);
+            return Ok(());
+        }
+        Ok(cli::Cli::Version) => {
+            println!("mpdgrid {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Err(e) => {
+            eprintln!("mpdgrid: {e}\nTry 'mpdgrid --help'.");
+            std::process::exit(2)
+        }
+    };
+    let cfg = config::Config::load(config).unwrap_or_else(|e| {
         eprintln!("config error: {e}");
         std::process::exit(1)
     });
