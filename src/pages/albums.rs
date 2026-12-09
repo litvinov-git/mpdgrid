@@ -3,7 +3,7 @@
 use super::{paint_cover, paint_placeholder};
 use crate::{backend::{Backend, Cmd}, covers::Covers, library::{Album, Sort}};
 use egui::{Event, Key, RichText, Sense, Ui, vec2};
-use fastframe_ui::{Button, ButtonGroup, Scrollable};
+use fastframe_ui::{Button, ButtonGroup, VirtualList};
 
 /// Smallest cover edge; covers grow from here so the columns fill the whole width.
 const MIN_COVER: f32 = 180.0;
@@ -48,51 +48,36 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     let mut list: Vec<&Album> = albums.iter().filter(|a| a.matches(&terms)).collect();
     st.sort.apply(&mut list);
 
+    // Covers grow from MIN_COVER so the columns fill the width; the grid then lays out only the rows in view.
     let gap = ui.spacing().item_spacing.x;
-    let width = ui.available_width() - ui.spacing().scroll.allocated_width();
-    let cols = ((width + gap) / (MIN_COVER + gap)).floor().max(1.0) as usize;
-    let side = ((width - gap * (cols - 1) as f32) / cols as f32).floor().max(1.0);
-    let rows = list.len().div_ceil(cols);
-    // Only the rows in view are laid out: skip down to the first visible one and stop after the last.
-    let pitch = side + TEXT_H + ui.spacing().item_spacing.y;
-    Scrollable::vertical().auto_shrink(false).show_viewport(ui, |ui, view| {
-        let first = ((view.min.y / pitch).floor().max(0.0) as usize).min(rows);
-        let last = ((view.max.y / pitch).ceil().max(0.0) as usize).min(rows);
-        ui.set_height((rows as f32 * pitch - ui.spacing().item_spacing.y).max(0.0));
-        ui.add_space(first as f32 * pitch);
-        for r in first..last {
-            ui.horizontal_top(|ui| {
-                for a in list.iter().skip(r * cols).take(cols) {
-                    if cell(ui, a, side, covers) {
-                        backend.send(Cmd::PlayAlbum(a.files.clone()));
-                    }
-                }
-            });
-        }
-    });
+    let cols = ((ui.available_width() + gap) / (MIN_COVER + gap)).floor().max(1.0);
+    let side = ((ui.available_width() - gap * (cols - 1.0)) / cols).floor().max(1.0);
+    // The grid spaces rows by `gap` too; shorten the cell so rows keep the pitch the text height was tuned for.
+    let cell_h = side + TEXT_H + ui.spacing().item_spacing.y - gap;
+    VirtualList::grid(list.len(), vec2(side, cell_h), gap)
+        .scrollable(|s| s.auto_shrink(false))
+        .show(ui, |ui, i| {
+            if cell(ui, list[i], side, covers) {
+                backend.send(Cmd::PlayAlbum(list[i].files.clone()));
+            }
+        });
 }
 
+/// A cover with the album name and the artist under it, filling the cell the grid gives it.
 fn cell(ui: &mut Ui, a: &Album, side: f32, covers: &mut Covers) -> bool {
-    let mut clicked = false;
-    ui.allocate_ui(vec2(side, side + TEXT_H), |ui| ui.vertical(|ui| {
-        // allocate_ui only keeps the size the content used, so force the full cell height.
-        ui.set_min_size(vec2(side, side + TEXT_H));
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-        match covers.get(ui.ctx(), &a.cover, thumb_px(ui, side)) {
-            Some(tex) => paint_cover(ui, rect, &tex),
-            None => paint_placeholder(ui, rect),
-        }
-        if resp.hovered() {
-            ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
-        }
-        clicked = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-        ui.add_space(6.0); // air between the cover and the album name
-        ui.add(egui::Label::new(RichText::new(&a.name).strong()).truncate());
-        let sub = if a.year.is_empty() { a.artist.clone() } else { format!("{} · {}", a.artist, a.year) };
-        ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
-    }));
-    clicked
+    let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+    match covers.get(ui.ctx(), &a.cover, thumb_px(ui, side)) {
+        Some(tex) => paint_cover(ui, rect, &tex),
+        None => paint_placeholder(ui, rect),
+    }
+    if resp.hovered() {
+        ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
+    }
+    ui.add_space(6.0); // air between the cover and the album name
+    ui.add(egui::Label::new(RichText::new(&a.name).strong()).truncate());
+    let sub = if a.year.is_empty() { a.artist.clone() } else { format!("{} · {}", a.artist, a.year) };
+    ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// No text field: typed characters go straight into the query.
