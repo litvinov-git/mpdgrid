@@ -2,7 +2,7 @@
 //! drawn in the system's own UI font (with installed fonts for scripts it lacks).
 
 use egui::Color32;
-use fastframe_ui::{BaseColors, Colors, Look, Shape, Theme};
+use fastframe_ui::{BaseColors, Colors, KeycapStyle, Look, Shape, Theme, Weight};
 
 pub fn install(ctx: &egui::Context) {
     // Platform UI font + installed fallbacks (CJK, Arabic, ...), rendered with the desktop's hinting and antialiasing.
@@ -26,7 +26,9 @@ pub fn install(ctx: &egui::Context) {
         ..BaseColors::neutral(true)
     };
     let theme = Theme::uniform("mpdgrid", Colors::from_base("mpdgrid", true, &base));
-    let shape = Shape { radius: 0.0, radius_lg: 0.0, ..Shape::default() };
+    // Keycaps stand out: bold letters on a clearly outlined cap.
+    let keycap = KeycapStyle { outline: true, weight: Some(Weight::Bold), border: Some(rgb(0x70707a)), ..KeycapStyle::default() };
+    let shape = Shape { radius: 0.0, radius_lg: 0.0, keycap, ..Shape::default() };
     fastframe_ui::set_look(ctx, Look::new("mpdgrid", shape).with_theme(theme).egui_visuals(true));
     ctx.set_theme(egui::Theme::Dark);
     // After the look has set the visuals, for both themes.

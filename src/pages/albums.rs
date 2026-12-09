@@ -23,6 +23,10 @@ pub struct State {
     query: String,
     /// The search field has just opened and takes the keyboard next frame.
     focus: bool,
+    /// The highlighted match while searching (0 = the best one), and the arrow steps and Enter waiting for the grid.
+    selected: usize,
+    steps: (i32, i32),
+    enter: bool,
     sort: Sort,
     reverse: bool,
     /// Picks the order of the random sort.
@@ -31,18 +35,23 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { mode: Mode::Idle, query: String::new(), focus: false, sort: Sort::Artist, reverse: false, seed: 0 }
+        Self { mode: Mode::Idle, query: String::new(), focus: false, selected: 0, steps: (0, 0), enter: false, sort: Sort::Artist, reverse: false, seed: 0 }
     }
 }
 
 impl State {
-    /// A palette is open and takes the typed characters.
+    /// A list or the search field is open and takes the typed characters.
     pub fn prompting(&self) -> bool {
         self.mode != Mode::Idle
     }
 
-    /// Feeds one input event: the keys that open the search field and the sort palette, Escape and Enter
-    /// in the search field, and the letters of the sort palette.
+    /// The search field is open: space types a space, and the arrows move between the matches.
+    pub fn searching(&self) -> bool {
+        self.mode == Mode::Search
+    }
+
+    /// Feeds one input event: the keys that open the search field and the sort list, Escape, Enter and the
+    /// arrows in the search field, and the letters of the sort list.
     pub fn handle(&mut self, event: &Event, keys: &Keys) {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
         match (self.mode, event) {
@@ -54,13 +63,16 @@ impl State {
                 self.mode = Mode::Sort;
                 self.focus = true;
             }
-            (Mode::Idle, _) if pressed(Key::Escape) => self.query.clear(),
-            (Mode::Search, _) if pressed(Key::Enter) => self.mode = Mode::Idle,
+            (Mode::Search, _) if pressed(Key::Enter) => self.enter = true,
+            (Mode::Search, _) if pressed(Key::ArrowLeft) => self.steps.0 -= 1,
+            (Mode::Search, _) if pressed(Key::ArrowRight) => self.steps.0 += 1,
+            (Mode::Search, _) if pressed(Key::ArrowUp) => self.steps.1 -= 1,
+            (Mode::Search, _) if pressed(Key::ArrowDown) => self.steps.1 += 1,
             (Mode::Search, _) if pressed(Key::Escape) => {
                 self.query.clear();
                 self.mode = Mode::Idle;
             }
-            (Mode::Sort, Event::Text(t)) if t.eq_ignore_ascii_case(REVERSE) => self.toggle_reverse(),
+            (Mode::Sort, Event::Text(t)) if t.eq_ignore_ascii_case(FLIP) => self.toggle_reverse(),
             (Mode::Sort, Event::Text(t)) => {
                 let letter = t.chars().next().filter(|_| t.chars().count() == 1);
                 if let Some(sort) = letter.and_then(|c| Sort::from_key(c.to_ascii_lowercase())) {
@@ -85,14 +97,21 @@ impl State {
     }
 }
 
-/// The letter in the sort list that reverses the current order.
-const REVERSE: &str = "r";
+/// Size of a sort tile (a keycap and a name), in points.
+const TILE_W: f32 = 120.0;
+const TILE_H: f32 = 32.0;
+
+/// The letter in the sort list that flips (reverses) the current order.
+const FLIP: &str = "f";
 
 pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, backend: &Backend) {
     // The search field is there only while searching; the grid is filtered by it, best match first.
     if st.mode == Mode::Search {
         let id = Id::unique("albums-search");
-        Input::search(&mut st.query).id(id).style(&input_styles::Inline).placeholder("Search albums").width(ui.available_width()).show(ui);
+        let typed = Input::search(&mut st.query).id(id).style(&input_styles::Inline).placeholder("Search albums").width(ui.available_width()).show(ui);
+        if typed.response.changed() {
+            st.selected = 0;
+        }
         if std::mem::take(&mut st.focus) {
             Input::focus(ui.ctx(), id);
         }
@@ -116,17 +135,39 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     let side = ((ui.available_width() - gap * (cols - 1.0)) / cols).floor().max(1.0);
     // The grid spaces rows by `gap` too; shorten the cell so rows keep the pitch the text height was tuned for.
     let cell_h = side + TEXT_H + ui.spacing().item_spacing.y - gap;
-    VirtualList::grid(list.len(), vec2(side, cell_h), gap)
-        .scrollable(|s| s.auto_shrink(false))
-        .show(ui, |ui, i| {
-            if cell(ui, list[i], side, covers) {
-                backend.send(Cmd::PlayAlbum(list[i].files.clone()));
-            }
-        });
+
+    // Searching: the arrows move the highlight between the matches, Enter plays the highlighted one.
+    let steps = std::mem::take(&mut st.steps);
+    let moved = steps != (0, 0) && !list.is_empty();
+    if moved {
+        let step = steps.0 as i64 + steps.1 as i64 * cols as i64;
+        st.selected = (st.selected as i64 + step).clamp(0, list.len() as i64 - 1) as usize;
+    }
+    st.selected = st.selected.min(list.len().saturating_sub(1));
+    if std::mem::take(&mut st.enter) {
+        if let Some(album) = list.get(st.selected) {
+            backend.send(Cmd::PlayAlbum(album.files.clone()));
+            st.query.clear();
+            st.selected = 0;
+            st.mode = Mode::Idle;
+            return;
+        }
+    }
+
+    let mut grid = VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false));
+    if moved {
+        grid = grid.scroll_to(st.selected, None);
+    }
+    let highlighted = (st.mode == Mode::Search).then_some(st.selected);
+    grid.show(ui, |ui, i| {
+        if cell(ui, list[i], side, highlighted == Some(i), covers) {
+            backend.send(Cmd::PlayAlbum(list[i].files.clone()));
+        }
+    });
 }
 
-/// The sort list: a "Sort by:" line like the search field's, then each order and the reverse switch next to
-/// the letter that picks it. Clicking a row picks it too.
+/// The sort list: a "Sort by:" line like the search field's, then each order and the flip switch in a grid, each
+/// next to the key that picks it. Clicking one picks it too.
 fn sort_list(ui: &mut Ui, st: &mut State) {
     let id = Id::unique("albums-sort");
     let mut prompt = String::from("Sort by:");
@@ -134,41 +175,48 @@ fn sort_list(ui: &mut Ui, st: &mut State) {
     if std::mem::take(&mut st.focus) {
         Input::focus(ui.ctx(), id);
     }
+    // Fixed-size tiles (keycap and name; the current order and an active flip are bold) spread evenly: as many
+    // columns as fit, so a wide space gives one row and a narrow one a single column.
+    let tiles: Vec<(String, &str, bool)> =
+        Sort::ALL.iter().map(|s| (s.key().to_string(), s.label(), *s == st.sort)).chain([(FLIP.to_string(), "flip", st.reverse)]).collect();
+    let width = ui.available_width();
+    let cols = ((width / TILE_W).floor() as usize).clamp(1, tiles.len());
+    let pitch = width / cols as f32;
+    let (area, _) = ui.allocate_exact_size(vec2(width, tiles.len().div_ceil(cols) as f32 * TILE_H), Sense::hover());
     let mut chosen = None;
-    egui::Grid::new("sort-list").num_columns(2).show(ui, |ui| {
-        let row = |ui: &mut Ui, key: &str, text: String, bold: bool| {
-            ui.add(Kbd::new(key));
-            let text = RichText::new(text);
-            let label = ui.add(egui::Label::new(if bold { text.strong() } else { text }).sense(Sense::click()));
-            ui.end_row();
-            label.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-        };
-        for sort in Sort::ALL {
-            let mut name = sort.label().to_string();
+    for (n, (key, name, bold)) in tiles.into_iter().enumerate() {
+        let origin = area.min + vec2((n % cols) as f32 * pitch, (n / cols) as f32 * TILE_H);
+        let tile = egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(origin, vec2(pitch, TILE_H))).layout(egui::Layout::left_to_right(egui::Align::Center));
+        ui.scope_builder(tile, |ui| {
+            ui.add(Kbd::new(key.to_uppercase()));
+            let mut name = name.to_string();
             name[..1].make_ascii_uppercase();
-            if row(ui, &sort.key().to_string(), name, sort == st.sort) {
-                chosen = Some(Some(sort));
+            let text = RichText::new(name);
+            let label = ui.add(egui::Label::new(if bold { text.strong() } else { text }).sense(Sense::click()));
+            if label.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                chosen = Some(n);
             }
-        }
-        if row(ui, REVERSE, format!("Reverse ({})", if st.reverse { "on" } else { "off" }), st.reverse) {
-            chosen = Some(None);
-        }
-    });
+        });
+    }
     match chosen {
-        Some(Some(sort)) => st.pick(sort),
-        Some(None) => st.toggle_reverse(),
+        Some(n) => match Sort::ALL.get(n) {
+            Some(sort) => st.pick(*sort),
+            None => st.toggle_reverse(),
+        },
         None => {}
     }
 }
 
 /// A cover with the album name and the artist under it, filling the cell the grid gives it.
-fn cell(ui: &mut Ui, a: &Album, side: f32, covers: &mut Covers) -> bool {
+fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
     match covers.get(ui.ctx(), &a.cover, thumb_px(ui, side)) {
         Some(tex) => paint_cover(ui, rect, &tex),
         None => paint_placeholder(ui, rect),
     }
-    if resp.hovered() {
+    if highlighted {
+        ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(3.0, ui.visuals().strong_text_color()), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
         ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
     }
     ui.add_space(6.0); // air between the cover and the album name

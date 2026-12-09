@@ -62,7 +62,7 @@ impl Sort {
             Sort::Title => 't',
             Sort::Year => 'y',
             Sort::Added => 'n',
-            Sort::Random => 'x',
+            Sort::Random => 'r',
         }
     }
 

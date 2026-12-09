@@ -1,6 +1,6 @@
 use fastframe_ui::{Command, CommandDialog, CommandItem};
 use crate::{
-    backend::Backend, config::{Config, Keys}, covers::Covers,
+    backend::{Backend, Cmd}, config::{Config, Keys}, covers::Covers,
     layout::{self, Layout}, pages::{albums, now_playing}, playbar, state::{self, State},
 };
 
@@ -99,7 +99,17 @@ impl eframe::App for App {
         // Typed keys: an open prompt takes them all; otherwise the help key opens the keybinds list, and
         // the album grid (when it is on screen) gets the rest. Nothing reaches the grid under the list.
         let grid_shown = shown != Layout::NowPlaying;
-        for event in ui.input(|i| i.events.clone()) {
+        let events = ui.input(|i| i.events.clone());
+        // Space plays or pauses, except where it types a space (the search field).
+        let space = events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none()));
+        if space && !self.help && !(grid_shown && self.albums.searching()) {
+            self.backend.send(Cmd::Toggle);
+        }
+        // The arrows belong to the search results, not to the text field's caret.
+        if grid_shown && self.albums.searching() {
+            ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown, .. })));
+        }
+        for event in events {
             if grid_shown && self.albums.prompting() {
                 self.albums.handle(&event, &self.keys);
             } else if matches!(&event, egui::Event::Text(t) if *t == self.keys.help) {
@@ -173,6 +183,7 @@ impl App {
             typed("Search albums", &k.search),
             typed("Sort albums", &k.sort),
             typed("Show this list", &k.help),
+            fixed("Play / pause", Modifiers::NONE, Key::Space),
             fixed("Next layout", Modifiers::NONE, Key::Tab),
             fixed("Previous layout", Modifiers::SHIFT, Key::Tab),
             fixed("Back to the albums", Modifiers::NONE, Key::Escape),
