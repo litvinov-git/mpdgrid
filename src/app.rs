@@ -124,7 +124,9 @@ impl eframe::App for App {
                 } else {
                     egui::Panel::top("now_playing").exact_size(avail.y / 2.0)
                 };
-                panel.resizable(false).show(ui, |ui| now_playing(ui, &mut self.covers, song));
+                // Same frame (margins) as the grid's central panel, so the cover lines up with the top buttons.
+                let frame = egui::Frame::central_panel(ui.style());
+                panel.resizable(false).frame(frame).show(ui, |ui| now_playing(ui, &mut self.covers, song));
                 egui::CentralPanel::default().show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
             }
             _ => {
