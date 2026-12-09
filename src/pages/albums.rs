@@ -1,7 +1,7 @@
-//! Album grid: click an album to play it. Search and sort open as FastFrame command palettes.
+//! Album grid: click an album to play it. Search and sort open in place above the grid.
 
 use super::{paint_cover, paint_placeholder};
-use crate::{backend::{Backend, Cmd}, config::Keys, covers::Covers, library::{self, Album, Sort}};
+use crate::{backend::{Backend, Cmd}, config::Keys, covers::Covers, library::{self, Album, Sort}, view::Nav};
 use egui::{Event, Id, Key, RichText, Sense, Ui, vec2};
 use fastframe_ui::{Input, Kbd, VirtualList, input_styles};
 
@@ -23,7 +23,7 @@ pub struct State {
     query: String,
     /// The search field has just opened and takes the keyboard next frame.
     focus: bool,
-    /// The highlighted match while searching (0 = the best one), and the arrow steps and Enter waiting for the grid.
+    /// The highlighted album (while searching, 0 is the best match), and the moves and Enter waiting for the grid.
     selected: usize,
     steps: (i32, i32),
     enter: bool,
@@ -45,13 +45,24 @@ impl State {
         self.mode != Mode::Idle
     }
 
-    /// The search field is open: space types a space, and the arrows move between the matches.
+    /// The search field is open: it takes the letters, Space included.
     pub fn searching(&self) -> bool {
         self.mode == Mode::Search
     }
 
-    /// Feeds one input event: the keys that open the search field and the sort list, Escape, Enter and the
-    /// arrows in the search field, and the letters of the sort list.
+    /// Moves the highlight (the grid applies it) or plays the highlighted album.
+    pub fn nav(&mut self, nav: Nav) {
+        match nav {
+            Nav::Left => self.steps.0 -= 1,
+            Nav::Right => self.steps.0 += 1,
+            Nav::Up => self.steps.1 -= 1,
+            Nav::Down => self.steps.1 += 1,
+            Nav::Enter => self.enter = true,
+        }
+    }
+
+    /// Feeds one input event: the keys that open the search field and the sort list, Escape in them, and the
+    /// letters of the sort list.
     pub fn handle(&mut self, event: &Event, keys: &Keys) {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
         match (self.mode, event) {
@@ -63,11 +74,6 @@ impl State {
                 self.mode = Mode::Sort;
                 self.focus = true;
             }
-            (Mode::Search, _) if pressed(Key::Enter) => self.enter = true,
-            (Mode::Search, _) if pressed(Key::ArrowLeft) => self.steps.0 -= 1,
-            (Mode::Search, _) if pressed(Key::ArrowRight) => self.steps.0 += 1,
-            (Mode::Search, _) if pressed(Key::ArrowUp) => self.steps.1 -= 1,
-            (Mode::Search, _) if pressed(Key::ArrowDown) => self.steps.1 += 1,
             (Mode::Search, _) if pressed(Key::Escape) => {
                 self.query.clear();
                 self.mode = Mode::Idle;
@@ -88,11 +94,13 @@ impl State {
         self.sort = sort;
         // A new shuffle each time the random order is picked.
         self.seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        self.selected = 0;
         self.mode = Mode::Idle;
     }
 
     fn toggle_reverse(&mut self) {
         self.reverse = !self.reverse;
+        self.selected = 0;
         self.mode = Mode::Idle;
     }
 }
@@ -104,7 +112,8 @@ const TILE_H: f32 = 32.0;
 /// The letter in the sort list that flips (reverses) the current order.
 const FLIP: &str = "f";
 
-pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, backend: &Backend) {
+/// `focused`: the albums have the keyboard, so the highlighted cover is marked.
+pub fn show(ui: &mut Ui, st: &mut State, focused: bool, albums: &[Album], covers: &mut Covers, backend: &Backend) {
     // The search field is there only while searching; the grid is filtered by it, best match first.
     if st.mode == Mode::Search {
         let id = Id::unique("albums-search");
@@ -136,7 +145,7 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     // The grid spaces rows by `gap` too; shorten the cell so rows keep the pitch the text height was tuned for.
     let cell_h = side + TEXT_H + ui.spacing().item_spacing.y - gap;
 
-    // Searching: the arrows move the highlight between the matches, Enter plays the highlighted one.
+    // The arrows move the highlight, Enter plays the highlighted album (and closes the search).
     let steps = std::mem::take(&mut st.steps);
     let moved = steps != (0, 0) && !list.is_empty();
     if moved {
@@ -147,10 +156,12 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     if std::mem::take(&mut st.enter) {
         if let Some(album) = list.get(st.selected) {
             backend.send(Cmd::PlayAlbum(album.files.clone()));
-            st.query.clear();
-            st.selected = 0;
-            st.mode = Mode::Idle;
-            return;
+            if st.mode == Mode::Search {
+                st.query.clear();
+                st.selected = 0;
+                st.mode = Mode::Idle;
+                return;
+            }
         }
     }
 
@@ -158,7 +169,7 @@ pub fn show(ui: &mut Ui, st: &mut State, albums: &[Album], covers: &mut Covers, 
     if moved {
         grid = grid.scroll_to(st.selected, None);
     }
-    let highlighted = (st.mode == Mode::Search).then_some(st.selected);
+    let highlighted = (focused && st.mode != Mode::Sort).then_some(st.selected);
     grid.show(ui, |ui, i| {
         if cell(ui, list[i], side, highlighted == Some(i), covers) {
             backend.send(Cmd::PlayAlbum(list[i].files.clone()));

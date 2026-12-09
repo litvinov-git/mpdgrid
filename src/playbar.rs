@@ -22,10 +22,11 @@ pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Song, backend: 
     let elapsed = status.elapsed.map_or(0.0, |d| d.as_secs_f32());
     let pos = st.drag.unwrap_or(elapsed);
 
+    // The progress line is the bar's top edge, across the whole width; the controls sit below it.
     progress(ui, st, pos, total, backend);
 
     let mut open = false;
-    ui.horizontal(|ui| {
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| ui.horizontal(|ui| {
         if icon_button(ui, Icon::Prev, false).on_hover_text("Previous").clicked() {
             backend.send(Cmd::Prev);
         }
@@ -40,21 +41,34 @@ pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Song, backend: 
         let w = (ui.available_width() - TIME_W).max(0.0);
         open = name(ui, &song_name(song), w);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.weak(format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64)));
+            ui.label(egui::RichText::new(format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64))).monospace().weak());
         });
-    });
+    }));
     open
 }
 
 fn progress(ui: &mut Ui, st: &mut State, pos: f32, total: f32, backend: &Backend) {
-    // FastFrame's slider: click or drag to seek; the seek is sent once the pointer is let go.
+    // FastFrame's slider is taller than its bar, so draw it starting higher: the bar itself then sits on the top edge.
+    let metrics = fastframe_ui::tokens(ui.ctx()).shape.metrics.slider;
+    let lift = (metrics.track - metrics.bar) / 2.0;
+    let width = ui.available_width();
+    let origin = ui.cursor().min;
+    // Only the part of the slider below the edge is kept in the layout; the rest overlaps what is above.
+    ui.allocate_space(vec2(width, metrics.track - lift));
+    let area = Rect::from_min_size(origin - vec2(0.0, lift), vec2(width, metrics.track));
+    // A child that reserves no room in the bar, so the overlap does not make the bar taller. It is drawn on top of the
+    // pages (their layer comes later), so the thumb is not cut off where it rises above the edge.
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("seek"));
+    let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(area));
+    child.set_clip_rect(area);
+    // Click or drag to seek; the seek is sent once the pointer is let go.
     let mut value = pos.min(total);
     let slider = Slider::new(&mut value, 0.0..=total.max(1.0))
-        .length(ui.available_width())
+        .length(width)
         .thumb_on_hover(true)
         .disabled(total <= 0.0)
         .label("Position");
-    let resp = ui.add(slider);
+    let resp = child.add(slider);
     if resp.changed() {
         st.drag = Some(value);
     }

@@ -3,12 +3,12 @@ mod backend;
 mod cli;
 mod config;
 mod covers;
-mod layout;
 mod library;
 mod pages;
 mod playbar;
 mod state;
 mod theme;
+mod view;
 
 fn main() -> eframe::Result {
     let config = match cli::parse(std::env::args_os().skip(1)) {

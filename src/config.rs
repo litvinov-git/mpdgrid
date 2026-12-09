@@ -1,6 +1,5 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use crate::layout::Layout;
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -9,34 +8,47 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
-/// Single-character keybinds.
+/// Single-character keybinds. The arrow keys, Tab, Enter and Escape always work as well.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {
-    /// Opens the search prompt on the album grid.
+    /// Opens the search field on the album grid.
     pub search: String,
-    /// Opens the sort prompt on the album grid.
+    /// Opens the sort list on the album grid.
     pub sort: String,
     /// Shows the list of keybinds.
     pub help: String,
+    /// Switches between the split view and one page at a time.
+    pub view: String,
+    /// Move up, down, left and right, like the arrow keys.
+    pub up: String,
+    pub down: String,
+    pub left: String,
+    pub right: String,
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { search: "f".into(), sort: "s".into(), help: "?".into() }
+        let key = |k: &str| k.to_string();
+        Self { search: key("f"), sort: key("s"), help: key("?"), view: key("v"), up: key("i"), down: key("k"), left: key("j"), right: key("l") }
     }
 }
 
 impl Keys {
     fn check(&self) -> Result<(), String> {
-        let all = [("search", &self.search), ("sort", &self.sort), ("help", &self.help)];
+        let all = [
+            ("search", &self.search), ("sort", &self.sort), ("help", &self.help), ("view", &self.view),
+            ("up", &self.up), ("down", &self.down), ("left", &self.left), ("right", &self.right),
+        ];
         for (name, key) in all {
             if key.chars().count() != 1 || key.chars().any(char::is_control) {
                 return Err(format!("keys.{name} must be a single character, not {key:?}"));
             }
         }
-        if self.search == self.sort || self.search == self.help || self.sort == self.help {
-            return Err("keys.search, keys.sort and keys.help must all be different".into());
+        for (i, (a, ka)) in all.iter().enumerate() {
+            if let Some((b, _)) = all[i + 1..].iter().find(|(_, kb)| kb == ka) {
+                return Err(format!("keys.{a} and keys.{b} must be different"));
+            }
         }
         Ok(())
     }
@@ -52,8 +64,6 @@ pub struct Config {
     pub ui_scale: Option<f32>,
     /// Size of the Now playing text and spacing relative to the albums page (1.0 = same as now).
     pub now_playing_scale: f32,
-    /// The layouts Tab cycles through, in order. Leave one out to disable it.
-    pub layouts: Vec<Layout>,
     pub keys: Keys,
 }
 
@@ -64,7 +74,6 @@ impl Default for Config {
             mpd_addr: "127.0.0.1:6600".into(),
             ui_scale: None,
             now_playing_scale: 1.0,
-            layouts: Layout::ALL.to_vec(),
             keys: Keys::default(),
         }
     }
@@ -81,15 +90,16 @@ mpd_addr = \"127.0.0.1:6600\"
 # Size of the Now playing text and spacing relative to the albums page.
 now_playing_scale = 1.0
 
-# Layouts that Tab cycles through, in order: \"albums\", \"now_playing\", \"split\".
-# Remove one to disable it. The last layout used is remembered.
-layouts = [\"albums\", \"now_playing\", \"split\"]
-
-# Single characters, used on the album grid. Search and sort open a prompt; help lists the keybinds.
+# Single characters. The arrow keys, Tab, Enter and Escape always work as well.
 [keys]
-search = \"f\"
-sort = \"s\"
-help = \"?\"
+search = \"f\"  # filter the albums
+sort = \"s\"    # choose the order of the albums
+help = \"?\"    # list the keybinds
+view = \"v\"    # switch between the split view and one page at a time
+up = \"i\"      # move, like the arrow keys
+down = \"k\"
+left = \"j\"
+right = \"l\"
 ";
 
 impl Config {
@@ -112,9 +122,6 @@ impl Config {
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         cfg.music_dir = expand_home(cfg.music_dir);
-        if cfg.layouts.is_empty() {
-            return Err(format!("{}: `layouts` must list at least one layout", path.display()));
-        }
         cfg.keys.check().map_err(|e| format!("{}: {e}", path.display()))?;
         cfg.ui_scale = cfg.ui_scale.map(|s| s.clamp(0.5, 4.0));
         cfg.now_playing_scale = cfg.now_playing_scale.clamp(0.25, 4.0);
@@ -142,10 +149,22 @@ mod tests {
 
     #[test]
     fn keys_must_be_single_distinct_characters() {
-        let keys = |s: &str, o: &str, h: &str| Keys { search: s.into(), sort: o.into(), help: h.into() };
-        assert!(keys("ff", "s", "?").check().is_err());
-        assert!(keys("", "s", "?").check().is_err());
-        assert!(keys("f", "f", "?").check().is_err());
-        assert!(keys("/", "s", "h").check().is_ok());
+        let with = |f: fn(&mut Keys)| {
+            let mut keys = Keys::default();
+            f(&mut keys);
+            keys.check()
+        };
+        assert!(Keys::default().check().is_ok());
+        assert!(with(|k| k.search = "ff".into()).is_err());
+        assert!(with(|k| k.search = String::new()).is_err());
+        assert!(with(|k| k.sort = "f".into()).is_err());
+        assert!(with(|k| k.up = "v".into()).is_err());
+        assert!(with(|k| k.search = "/".into()).is_ok());
+    }
+
+    #[test]
+    fn an_old_config_with_layouts_still_loads() {
+        let cfg: Config = toml::from_str("layouts = [\"albums\", \"split\"]\nnow_playing_scale = 1.2\n").unwrap();
+        assert_eq!(cfg.now_playing_scale, 1.2);
     }
 }
