@@ -17,3 +17,5 @@ cargo run --release
 ```
 
 On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`. Click the bar at the bottom to open the now playing page, and press Tab to cycle the layouts (albums, now playing, both).
+
+The window is drawn with OpenGL by default, because the Vulkan path left it blank until the pointer moved on one Wayland setup (Intel, Hyprland). Set `WGPU_BACKEND=vulkan` to use Vulkan instead.
