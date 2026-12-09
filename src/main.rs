@@ -26,12 +26,6 @@ fn main() -> eframe::Result {
             std::process::exit(2)
         }
     };
-    // On Wayland the Vulkan path can leave the window showing its first frame until the pointer moves;
-    // OpenGL does not. Still overridable from the environment.
-    if std::env::var_os("WGPU_BACKEND").is_none() {
-        // Safety: nothing else is running yet, so nothing else can read the environment.
-        unsafe { std::env::set_var("WGPU_BACKEND", "gl") };
-    }
     let cfg = config::Config::load(config).unwrap_or_else(|e| {
         eprintln!("config error: {e}");
         std::process::exit(1)

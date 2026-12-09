@@ -1,5 +1,5 @@
 # mpdgrid
-A dead simple (~1100 lines) and gravely fast (~150 ms to a window once the cover cache is warm) music player for people who listen in albums. Configurable keybinds soon.
+A dead simple (~1100 lines) and gravely fast (~100 ms to a window once the cover cache is warm) music player for people who listen in albums. Configurable keybinds soon.
 
 ![mpdgrid showing the album grid next to the now playing page](screenshot.png)
 
@@ -17,5 +17,3 @@ cargo run --release
 ```
 
 On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`. Click the bar at the bottom to open the now playing page, and press Tab to cycle the layouts (albums, now playing, both).
-
-The window is drawn with OpenGL by default, because the Vulkan path left it blank until the pointer moved on one Wayland setup (Intel, Hyprland). Set `WGPU_BACKEND=vulkan` to use Vulkan instead.
