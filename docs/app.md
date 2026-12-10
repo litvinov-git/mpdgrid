@@ -7,9 +7,7 @@ It implements `eframe::App`.
 | Field | Meaning |
 | --- | --- |
 | `view` | `View::Split` (both pages) or `View::Single` (one page). Saved in `state.toml`. |
-| `focus` | The page the keys act on (`Focus::Albums` or `Focus::NowPlaying`). In the single view it is also the page shown. |
-| `active` | Whether the focus is shown and takes the keys. Esc turns it off; a move key, Tab, `f`, `s` or `;` turns it on. |
-| `last_focus` | The focus on the previous frame, to notice when Now playing gets it (its cursor then starts on the playing song). |
+| `focus` | The page the keys act on (`Focus::Albums` or `Focus::NowPlaying`), always one of the two. In the single view it is also the page shown. Whether it has a highlighted item is the page's own (`Prompt::item`). |
 | `tab` | Tab presses counted by `raw_input_hook` since the last frame. |
 | `albums`, `np` | The two pages' state (`albums::State`, `now_playing::State`). |
 | `options` | `Some(Options)` while the options pane is open. |

@@ -1,0 +1,263 @@
+# UI specification
+
+What mpdgrid's interface **should** be like, element by element. `docs/` says how the code does it; this file says what must
+be true on screen. If the code and this file disagree, one of them is a bug: fix the code, or change this file because a new
+request changed the design.
+
+Sizes are in **points** (screen pixels = points x UI scale). "Body" is the theme's body text size.
+
+## 1. Principles
+1. **Two things only**: the albums and what is playing. No menus, toolbars, tab labels or persistent top bar.
+2. **Keyboard first, mouse equal.** Everything common has a key; everything shown can be clicked.
+3. **Nothing floats.** No pop-ups or dialogs. Search, sort, options and keybinds appear **in place**, inside a page.
+4. **Same thing, same look.** Elements that act alike share one layout and one piece of code (key guide, list row, text
+   field, cover page). A new element reuses one of these before inventing another.
+5. **Flat and square.** Dark theme, no rounded corners, no boxes around inputs, no separator lines (neither between
+   sections nor between the two panels).
+6. **No filler text.** No headings over key guides, no "Keybinds" title, no search placeholder, no on/off hints.
+7. **The window is used.** Covers stretch to fill their row; no leftover strip at an edge; gaps that face each other match.
+8. **Instant.** What is already cached appears at once; nothing waits on the network; an idle app does not redraw.
+9. **Ready-made components** (FastFrame) where they fit, over hand-drawn ones.
+
+## 2. Window, theme and type
+
+### Window
+- Title `mpdgrid`, first size 1100 x 760.
+- Content must appear on launch without the pointer being moved.
+
+### Colours
+| Role | Value |
+| --- | --- |
+| window background | `#0a0a0b` |
+| panel | `#111113` |
+| surface / hover / active | `#18181b` / `#232327` / `#2d2d32` |
+| outline | `#2a2a2f` |
+| text | `#e4e4e7` |
+| secondary (muted) text | `#8b8b94` |
+| accent / accent hover | `#e4e4e7` / `#ffffff` |
+
+Dark only. Corner radius 0 everywhere.
+
+### Fonts
+- The **desktop's own UI font**, with installed fallbacks for other scripts, using the desktop's hinting and anti-aliasing.
+- Durations and times are **monospace**, so they line up and do not jitter.
+- Neighbouring elements use matching sizes; a mismatch of font sizes within one element is a bug.
+
+### Scale
+- Ctrl + / Ctrl - zoom the whole UI. The last scale is remembered unless the config sets `ui_scale` (0.5 to 4).
+- `now_playing_scale` (config) scales Now playing's text relative to the albums page.
+- Every layout rule here must hold at every scale, including fractional ones (no gap appearing at some sizes).
+
+### Spacing
+- **Page margin: 15 pt** around the pages (`MARGIN`). The same distance separates the two panels, both side by side and
+  stacked. Measured on screen, the outer edges and the gap between the panels look equal.
+- Gap between album covers: egui's item spacing (8 pt), smaller than the page margin on purpose.
+- With a song playing the pages have **no bottom margin**: content scrolls right down to the progress line.
+
+## 3. Layout
+
+### Views
+Two views, switched with `v` and **remembered** between runs.
+- **Split**: Now playing and the albums together.
+- **Single**: one page fills the window, the focused one.
+
+### Split view
+| Window | Now playing | Albums |
+| --- | --- | --- |
+| wider than tall | left, exactly half the width | the rest |
+| taller than wide | top, at most half the height | the rest |
+
+- **Tall window, cover beside the songs** (the top panel is wider than it is tall): the panel is **no taller than its
+  cover**, so the space under the cover equals the space above it. No empty band between cover and grid.
+- Tall and narrow window (cover above the songs): the panel keeps half the height.
+- The panels cannot be resized and have no line between them.
+- The first row of albums lines up with the top of the Now playing cover.
+
+### Single view
+The focused page alone. Tab switches the page.
+
+### No song
+Only the album grid (and the playbar is absent). The grid has the focus.
+
+## 4. Focus and highlight
+- **A page is always focused** (Albums or Now playing): never "nothing". The keys act on it.
+- **Whether a page has a highlighted item is separate**, and each page remembers its own.
+- There is **one highlight**, shared by keys and pointer, and it looks like hover.
+- **Tab** switches the focused page.
+- **Pointer** (config `mouse_focus`, default true):
+  - moving over a panel focuses it; moving between panels does **not** move that panel's highlight by itself;
+  - moving over an item highlights it;
+  - a pointer resting still does not steal the highlight from the keys (also when the list scrolls under it).
+  - With `mouse_focus = false` the pointer changes nothing; clicks still work.
+- **Esc** first closes what is open (search, sort, options, keybinds), then drops the highlight.
+- A move key or opening the search brings the highlight back. In Now playing it comes back **on the playing song**. An
+  Enter that only brought the highlight back does not play.
+- At start the albums have the focus and their first cover is highlighted.
+
+## 5. Album grid
+- Every album (a folder of the library) as a **square cover** with two lines under it.
+- Columns: as many as fit at 180 pt minimum; covers then **stretch to fill the row** exactly, with no gap at the right.
+- Under the cover: 6 pt of air, the **album name** (strong), the **artist · year** (muted; artist alone without a year).
+  Both are one line, cut with "...". The two lines sit close together, clearly apart from the cover above and with enough
+  air before the next row (the text block is 48 pt).
+- Only rows in view are laid out; scrolling follows the platform's wheel and touchpad feel.
+- **Highlighted cover**: a thin outline in the hover colour, drawn inside the cover. Shown only while the grid is focused,
+  has a highlight, and the sort list is closed.
+- Pointer cursor over a cover.
+- **Click or Enter** plays the album: the queue is **replaced** by its songs.
+- A cover not yet loaded is a plain placeholder square (no animated skeleton). A cover keeps its aspect ratio. Cached
+  covers appear at once, also while filtering.
+- A connection error is a line in the error colour above the grid.
+
+## 6. Now playing
+Cover, then album title and artist, then the **queue** (not a stored playlist).
+
+### Cover and arrangement ("cover page", shared with the options pane)
+| Pane | Cover | The rest |
+| --- | --- | --- |
+| wider than tall | left, side = min(height, half the width) | to its right |
+| taller than wide | top, centred, side = min(width, 55% of height, max(height - 240, 30% of height)) | below |
+
+So in a small window the cover shrinks to keep about seven songs visible.
+
+### Heading
+- Album title (1.2x text size, strong) and artist (0.85x, muted), **centred**, one line each, cut with "...".
+- Close to the cover (0.5x text size above), with clearly more air before the songs (1.15x).
+- No lines above or below it.
+
+### Text size
+Starts at body size and grows with the pane's width (half of the full growth, at most up to 1.5x body), times
+`now_playing_scale`.
+
+### Song rows
+- One row per song, full width, height 2x its text size: **number** (muted), **title**, **duration** (muted, monospace,
+  right-aligned). Titles are cut with "...".
+- Text is 0.92x the heading's size; **1.25x bigger than that when the cover is on the left** (there is room).
+- Titles are slightly dimmed (80%), not full strength.
+- **Playing song**: its own background and a full-brightness title.
+- **Highlighted row**: the hover background; on the playing song a slightly lighter one, so both states show. No frame.
+- Pointer cursor; click or Enter plays that song.
+- No lines between rows.
+
+## 7. Playbar
+At the bottom of the whole window, in every view, whenever there is a current song.
+
+```
+━━━━━━━━━━━━━━━━━●───────────────────────────────  <- progress line = top edge of the bar
+ [|<] [||] [>|]   Title — Artist                        1:25 / 3:31
+```
+
+### Progress line
+- **It is the top edge of the playbar**, across the full width: nothing above it belongs to the bar, no space is reserved
+  below it, and the buttons start right under it.
+- The thumb shows only on hover and is **not clipped**.
+- Click or drag to seek. The time follows the drag; the seek is sent on release.
+
+### Buttons
+- Previous, play/pause, next: 36 x 36, plain shapes in text colour. **No box or white fill** around play.
+- Hover: hover background, brighter icon, pointer cursor, tooltip (Previous / Play / Pause / Next).
+- Play icon while paused or stopped, pause icon while playing.
+
+### Song name
+- `Title — Artist` (file name without a title tag), 1.2x body, **vertically centred** in the bar, cut with "...".
+- Brightens on hover, with a pointer cursor.
+- Its click area is **all the room between the buttons and the time**, not just the letters. A click there **switches the
+  focus** (in the single view: switches the page).
+
+### Time
+`elapsed / total`, monospace, muted, at the right edge.
+
+## 8. Search (`f`)
+- A field **above the list of the focused page**; no top bar, no box, no placeholder, with the search icon of the
+  component. It takes the keyboard at once.
+- **Fuzzy**; best match first and highlighted. The grid and the queue are **filtered**, not just jumped through.
+  - Albums match "artist title year". Songs match "title artist album" and keep their queue numbers.
+- Typing resets the highlight to the best match and **scrolls to the top**.
+- Arrows move among matches. Letters type (including the move letters), Space types a space.
+- **Enter** plays the highlighted match and closes the search. **Esc** closes and clears it.
+- The options key still opens options for the highlighted match (it cannot be typed into the field).
+
+## 9. Key guide (shared by sort and options)
+- One centred line: `[K] Name   [K] Name ...`. **No heading.**
+- Keycap: FastFrame `Kbd`, **capital letter**, bold, clearly outlined. 6 pt to its name (they read as one), 20 pt between
+  entries. Line height 28 pt. Name size 14 pt, the same as the search field; names are capitalized.
+- The **current choice is underlined** (not coloured or filled).
+- Too narrow for one line: entries are **split evenly** over as few lines as fit, as a centred grid whose keycaps align in
+  columns. Never "as many as fit, then the remainder".
+- Entries are clickable, with a pointer cursor.
+
+## 10. Sort (`s`)
+- A key guide above the list, in the same place as the search field. The list takes **letters only** (no arrows, no
+  highlight shown). Choosing closes it and goes back to the top; Esc closes.
+
+| Page | Entries |
+| --- | --- |
+| Albums | `A` Artist, `T` Title, `Y` Year, `N` New, `R` Random, `F` Flip |
+| Queue | `N` Number, `R` Random, `F` Flip |
+
+- Underlined: the **last sort used**, and Flip if the order is flipped. Albums start at Artist, the queue at Number.
+- Picking a new sort **turns Flip off**.
+- Albums: Artist (then year, title), New = newest first, Random reshuffles each time it is picked.
+- Queue sorts **really reorder MPD's queue**; the playing song keeps playing. Random puts the playing song first. Playing
+  an album resets the guide to Number.
+
+## 11. Options (`;`)
+- The pane **takes Now playing's place** (the whole window in the single view or with no song). Never drawn on the item,
+  never a pop-up.
+- **Which item**: the highlighted album or song of the focused page; with nothing highlighted, the playing song (queue
+  focused) or the playing album (grid focused).
+- Same "cover page" as Now playing: **cover and heading have exactly the same size and place**.
+- Top to bottom: heading, the **action guide**, the **details list**. The actions sit above the details, with small even
+  gaps (0.3x text size), centred on the same axis as the title.
+
+### Actions
+| Step | Shows | Keys |
+| --- | --- | --- |
+| menu | `A` Add to, `Q` Queue, `N` New | the letter; Esc or `;` closes |
+| add to | `1`..`9` with the playlists' names as they are, or "No playlists yet" | the digit; Esc or `;` goes back |
+| new | a centred text field, "New playlist name", no box | Enter creates (not when empty); Esc goes back |
+
+An action done closes the pane.
+
+### Details list
+- The **same kind of list as the songs** (same rows and text size), not a table. A muted name column (8x text size), then
+  the value. Empty values are left out; several values of one tag share a row.
+- Album: artist, the album-level tags (genre, composer, date, audio format, label, ...), songs, length, added, **Path**.
+- Song: every tag except title and artist (the heading), length, modified, place in the queue, **Path**.
+- The folder or file is called **Path**. Dates carry no `00:00:00`.
+
+## 12. Keybinds (`?`)
+- A pane in Now playing's place, designed like the options list: rows in the same text size, **the action on the left, its
+  keycap at the right**. No title, no cover.
+- Shows the configured letters. `?` or Esc closes; other keys do nothing meanwhile.
+
+## 13. Keys
+| Key | Does | Configurable |
+| --- | --- | --- |
+| `f` / `s` / `;` | search / sort / options | yes |
+| `?` / `v` | keybinds / view | yes |
+| `i` `k` `j` `l` | up, down, left, right | yes |
+| arrows | the same | no |
+| Enter | play the highlighted | no |
+| Space | play / pause (not while typing) | no |
+| Tab | switch the focused page | no |
+| Esc | close, then drop the highlight | no |
+| Ctrl + / - | zoom | no |
+
+Letters inside the sort list and the options are fixed.
+
+## 14. Outside the window
+- Media controls (`playerctl`, media keys, panels) work, also while the window is hidden.
+- A desktop entry launches the app.
+
+## 15. Checking a UI change
+- Look at it: split wide, split tall (both arrangements of the top panel), single, a small window, and a second UI scale.
+- Compare facing gaps and edges in pixels, not by eye alone.
+- Check with no song playing, with a search that matches nothing, and with long titles.
+- Say what was not checked.
+
+## 16. Known weak spots (not decided)
+- The highlight outline on an album is hard to see on a light cover.
+- With a short queue the area under the songs is empty; the left panel of a wide window can leave space under the list.
+- A search with no matches shows an empty page with no message.
+- Only the first 9 playlists are reachable; a playlist name MPD refuses fails silently.

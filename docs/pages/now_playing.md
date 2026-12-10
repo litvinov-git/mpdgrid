@@ -13,7 +13,7 @@ The guide underlines the last sort used (and Flip, if flipped since); before any
   rows use `LIST_TEXT` (0.92) of that size, a little smaller than the heading, and `WIDE_LIST` (1.25) times that when the
   pane is wide (cover on the left), where there is room.
 - The rows are a FastFrame `VirtualList` (fixed row height, only the rows in view are drawn). `row` draws one: number, title,
-  monospace duration, a lighter fill for the playing song and a frame for the highlight.
+  monospace duration, its own fill for the playing song and the hover fill for the highlight.
 - A search shows the fuzzy matches (title, artist, album), best first, with their queue numbers. Enter plays the highlighted
   one (`Cmd::PlayPos`) and closes the search.
 

@@ -3,7 +3,7 @@
 A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
 TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
 
-Read this file first, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
+Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
 Only this egui version is developed; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares the three).
 
@@ -73,7 +73,7 @@ pages/options: Options state machine + the pane
   Input, Kbd, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
 - Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
-- Update `docs/<file>.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
+- Update `docs/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
 
 ## Working with the user (important)
 - **Commit and push only when asked**, and **never add Claude as co-author** (no `Co-Authored-By`, no `Claude-Session` trailer),

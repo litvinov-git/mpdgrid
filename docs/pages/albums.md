@@ -15,7 +15,7 @@ The album grid.
    (`Cmd::PlayAlbum`) and closes a search. The options request, if any, is answered here: the highlighted album when the
    grid has the keyboard, else the album of the playing song.
 5. `VirtualList::grid` (FastFrame) lays out only the rows in view; `cell` draws one cover with its name and artist and the
-   white frame on the highlighted one.
+   hover-coloured outline on the highlighted one.
 
 ## Details
 - The grid uses one gap for rows and columns, so the cell height is shortened by (gap - item spacing) to keep the row pitch
