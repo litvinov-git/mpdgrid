@@ -91,7 +91,7 @@ Only the album grid (and the playbar is absent). The grid has the focus.
 - **A page is always focused** (Albums or Now playing): never "nothing". The keys act on it.
 - **Whether a page has a highlighted item is separate**, and each page remembers its own.
 - There is **one highlight**, shared by keys and pointer, and it looks like hover.
-- **Tab** switches the focused page.
+- **Tab** switches the focused page (while searching it opens the options instead, section 8).
 - **Pointer** (config `mouse_focus`, default true):
   - moving over a panel focuses it; moving between panels does **not** move that panel's highlight by itself;
   - moving over an item highlights it;
@@ -183,7 +183,8 @@ At the bottom of the whole window, in every view, whenever there is a current so
 - Typing resets the highlight to the best match and **scrolls to the top**.
 - Arrows move among matches. Letters type (including the move letters), Space types a space.
 - **Enter** plays the highlighted match and closes the search. **Esc** closes and clears it.
-- The options key still opens options for the highlighted match (it cannot be typed into the field).
+- **Tab** opens the options for the highlighted match and closes the search, as Enter does. The options key itself
+  types its character here.
 
 ## 9. Key guide (shared by sort and options)
 - One centred line: `[K] Name   [K] Name ...`. **No heading.**
@@ -248,11 +249,14 @@ An action done closes the pane.
 | arrows | the same | no |
 | Enter | play the highlighted | no |
 | Space | play / pause (not while typing) | no |
-| Tab | switch the focused page | no |
+| Tab | switch the focused page; options while searching | no |
 | Esc | close, then drop the highlight | no |
 | Ctrl + / - | zoom | no |
 
 Letters inside the sort list and the options are fixed.
+
+Keys work on **any keyboard layout**: a Latin layout uses its own letters, any other the US positions. Text fields type
+in the layout's alphabet.
 
 ## 14. Settings that change the interface
 | Config key | Default | Effect |

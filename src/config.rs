@@ -1,5 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
+use crate::keyboard;
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -8,7 +9,7 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
-/// Single-character keybinds. The arrow keys, Tab, Enter and Escape always work as well.
+/// Single-character keybinds, matched by key (`keyboard.rs`). The arrow keys, Tab, Enter and Escape always work as well.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {
@@ -47,7 +48,7 @@ impl Default for Keys {
 }
 
 impl Keys {
-    /// Every key must be one character, and no two may be the same.
+    /// Every key must be one character that a key types, and no two may be the same.
     fn check(&self) -> Result<(), String> {
         let all = [
             ("search", &self.search),
@@ -63,6 +64,9 @@ impl Keys {
         for (name, key) in all {
             if key.chars().count() != 1 || key.chars().any(char::is_control) {
                 return Err(format!("keys.{name} must be a single character, not {key:?}"));
+            }
+            if keyboard::key(key).is_none() {
+                return Err(format!("keys.{name} must be a Latin letter, a digit or punctuation, not {key:?}"));
             }
         }
         for (i, (a, ka)) in all.iter().enumerate() {
@@ -197,6 +201,7 @@ mod tests {
         assert!(Keys::default().check().is_ok());
         assert!(with(|k| k.search = "ff".into()).is_err());
         assert!(with(|k| k.search = String::new()).is_err());
+        assert!(with(|k| k.search = "ф".into()).is_err());
         assert!(with(|k| k.sort = "f".into()).is_err());
         assert!(with(|k| k.up = "v".into()).is_err());
         assert!(with(|k| k.search = "/".into()).is_ok());

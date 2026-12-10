@@ -6,6 +6,7 @@ use super::{Env, cover_page, fmt_time, heading, list_size, text_size};
 use crate::{
     backend::Backend,
     covers::{Cover, Covers},
+    keyboard,
     library::{self, Album},
     player::{Cmd, Track},
 };
@@ -99,8 +100,7 @@ impl Options {
     /// One key event: a letter picks an option, Escape (or the options key) steps back or closes.
     pub fn handle(&mut self, event: &Event, close: &str, playlists: &[String]) -> Step {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
-        let text = if let Event::Text(t) = event { Some(t.to_lowercase()) } else { None };
-        let back = pressed(Key::Escape) || text.as_deref() == Some(close);
+        let back = pressed(Key::Escape) || keyboard::bound(event, close);
         match self.stage {
             Stage::Menu if back => Step::Close,
             Stage::Playlists if back => {
@@ -117,7 +117,7 @@ impl Options {
                 Step::Do(Action::New(self.name.trim().to_string()))
             }
             Stage::Name => Step::Stay,
-            _ => text.map_or(Step::Stay, |key| self.pick(&key, playlists)),
+            _ => keyboard::typed(event).map_or(Step::Stay, |c| self.pick(&c.to_string(), playlists)),
         }
     }
 

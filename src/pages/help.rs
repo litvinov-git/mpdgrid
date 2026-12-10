@@ -19,7 +19,7 @@ pub fn show(ui: &mut Ui, k: &Keys, np_scale: f32) {
         (&k.right, "Right"),
         ("Enter", "Play the selected"),
         ("Space", "Play / pause"),
-        ("Tab", "Switch the focus (now playing / albums)"),
+        ("Tab", "Switch the focus; options while searching"),
         ("Esc", "Close, then clear the highlight"),
         ("Ctrl +", "Zoom in"),
         ("Ctrl -", "Zoom out"),

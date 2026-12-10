@@ -106,7 +106,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     {
         backend.send(Cmd::PlayAlbum(album.files.clone()));
         st.played = true;
-        if st.prompt.close_after_play() {
+        if st.prompt.close_if_searching() {
             return;
         }
     }

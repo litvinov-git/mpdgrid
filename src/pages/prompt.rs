@@ -3,7 +3,7 @@
 
 use super::options::Target;
 use super::widgets::{Entry, field, guide};
-use crate::{config::Keys, library, view::Nav};
+use crate::{config::Keys, keyboard, library, view::Nav};
 use egui::{Align, Event, Id, Key, Response, Ui};
 use fastframe_ui::{Input, VirtualList};
 
@@ -108,7 +108,8 @@ impl Prompt {
         self.want_options = true;
     }
 
-    /// Answers an options request: the highlighted item's when the page has the keyboard, else the playing one's.
+    /// Answers an options request: the highlighted item's when the page has the keyboard, else the playing one's. A
+    /// search closes: the options take over from it.
     pub fn answer_options(
         &mut self,
         focused: bool,
@@ -117,6 +118,9 @@ impl Prompt {
     ) {
         if std::mem::take(&mut self.want_options) {
             self.target = if focused { highlighted() } else { playing() };
+            if self.target.is_some() {
+                self.close_if_searching();
+            }
         }
     }
 
@@ -128,19 +132,15 @@ impl Prompt {
     /// The keys that open and close the prompts. Sort letters go back to the page.
     pub fn handle(&mut self, event: &Event, keys: &Keys) -> Out {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
-        match (self.mode, event) {
-            (Mode::Idle, Event::Text(t)) if *t == keys.search => {
+        match self.mode {
+            Mode::Idle if keyboard::bound(event, &keys.search) => {
                 self.mode = Mode::Search;
                 self.focus = true;
             }
-            (Mode::Idle, Event::Text(t)) if *t == keys.sort => {
-                self.mode = Mode::Sort;
-            }
-            (Mode::Search, _) if pressed(Key::Escape) => self.close_search(),
-            (Mode::Sort, Event::Text(t)) if t.chars().count() == 1 => {
-                return Out::Sort(t.chars().next().unwrap().to_ascii_lowercase());
-            }
-            (Mode::Sort, _) if pressed(Key::Escape) => self.mode = Mode::Idle,
+            Mode::Idle if keyboard::bound(event, &keys.sort) => self.mode = Mode::Sort,
+            Mode::Search if pressed(Key::Escape) => self.close_search(),
+            Mode::Sort if pressed(Key::Escape) => self.mode = Mode::Idle,
+            Mode::Sort => return keyboard::typed(event).map_or(Out::None, Out::Sort),
             _ => {}
         }
         Out::None
@@ -223,8 +223,8 @@ impl Prompt {
         }
     }
 
-    /// Enter played the highlighted item: a search closes (and the page stops drawing this frame). Returns whether it did.
-    pub fn close_after_play(&mut self) -> bool {
+    /// The highlighted item was acted on (played, or its options opened): a search closes. Returns whether it did.
+    pub fn close_if_searching(&mut self) -> bool {
         let searching = self.mode == Mode::Search;
         if searching {
             self.close_search();

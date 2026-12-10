@@ -139,7 +139,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
         && let Some(&song) = visible.get(selected)
     {
         backend.send(Cmd::PlayPos(song as u32));
-        if st.prompt.close_after_play() {
+        if st.prompt.close_if_searching() {
             return;
         }
     }

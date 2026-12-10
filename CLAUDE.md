@@ -11,7 +11,7 @@ Only this egui version is developed; the `qt` and `slint` branches are frozen (`
 ```sh
 cargo build --release          # binary: target/release/mpdgrid
 cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
-cargo test --release           # 9 unit tests (cli, config, layout, pages, state, view)
+cargo test --release           # unit tests (cli, config, keyboard, layout, pages, state, view)
 cargo clippy --release         # keep it at zero warnings
 cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ```
@@ -45,7 +45,8 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
   the albums exist.
 
 ### Keys
-Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
+Binds match egui **key events**, not typed text (`keyboard.rs`), so they work on any layout; in a text field the options
+key types and **Tab** opens the options. Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
 `up i`, `down k`, `left j`, `right l`. Fixed: arrows, Tab, Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `f` flip; queue `n r f` (number, random, flip;
 these **really reorder MPD's queue**). Options letters: `a q n`. In a text field (search, playlist name) only the arrow keys and
@@ -58,6 +59,7 @@ App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) �
 backend: worker thread (polls a Source, runs Cmds, serves mpris::Media) ◄── Cmd channel ── UI
 backend/mpd.rs: the Source for MPD          player.rs: Track, Status, Cmd      covers: loader threads + disk cache
 layout.rs: margins, and the side and size of the Now playing panel
+keyboard.rs: keybinds matched by key, so they work on any layout
 pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight)
 pages/widgets: the key guide and the two-column list, shared by sort, options and keybinds (pages/help)
 pages/options: Options state machine + the pane

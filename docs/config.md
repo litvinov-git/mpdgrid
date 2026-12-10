@@ -12,7 +12,8 @@ highlights the item it moves over; false leaves focus to the keys, clicks still 
 
 ## `Keys`
 Single characters: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `up`/`down`/`left`/`right`
-(`i`/`k`/`j`/`l`). `check` rejects anything that is not exactly one character and any two keys that are equal. The
+(`i`/`k`/`j`/`l`). `check` rejects anything that is not exactly one character, a character egui has no key for (`keyboard.md`)
+and any two keys that are equal. The
 arrows, Tab, Enter, Esc, Space and the letters inside the sort list and the options are fixed.
 
 ## Behaviour

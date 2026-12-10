@@ -35,7 +35,7 @@ The window shows Now playing and the albums side by side (stacked in a tall wind
 ### Keys
 | Key | What it does |
 | --- | --- |
-| `Tab` | Move the focus between Now playing and the albums (clicking the bar at the bottom does too). |
+| `Tab` | Move the focus between Now playing and the albums (clicking the bar at the bottom does too). While searching: options for the highlighted match. |
 | `v` | Switch between the side-by-side view and one page at a time. The choice is remembered. |
 | `i` `k` `j` `l`, or the arrows | Move the highlight (up, down, left, right). |
 | `Enter` | Play the highlighted album or song. |
@@ -48,6 +48,8 @@ The window shows Now playing and the albums side by side (stacked in a tall wind
 | `Ctrl` `+` / `-` | Zoom. The scale is remembered unless the config sets `ui_scale`. |
 
 The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config.
+
+The keys work on any keyboard layout: a Latin layout uses its own letters, others (Russian, Greek, ...) the US positions.
 
 ### Options
 `;` replaces Now playing with a pane showing the cover and the highlighted album or song, or the one that is playing when nothing is highlighted (after `Esc`). The options are on top:

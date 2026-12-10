@@ -5,6 +5,7 @@ mod backend;
 mod cli;
 mod config;
 mod covers;
+mod keyboard;
 mod layout;
 mod library;
 mod mpris;

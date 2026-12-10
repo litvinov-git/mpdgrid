@@ -2,6 +2,7 @@ use crate::{
     backend::{self, Backend},
     config::{Config, Keys},
     covers::Covers,
+    keyboard,
     layout::{self, Sides},
     library::Album,
     pages::{
@@ -124,12 +125,10 @@ impl App {
                 Key::Enter => Some(Nav::Enter),
                 _ => None,
             },
-            Event::Text(typed) if !prompting => {
-                [(&k.up, Nav::Up), (&k.down, Nav::Down), (&k.left, Nav::Left), (&k.right, Nav::Right)]
-                    .into_iter()
-                    .find(|(key, _)| *key == typed)
-                    .map(|(_, nav)| nav)
-            }
+            _ if !prompting => [(&k.up, Nav::Up), (&k.down, Nav::Down), (&k.left, Nav::Left), (&k.right, Nav::Right)]
+                .into_iter()
+                .find(|(key, _)| keyboard::bound(event, key))
+                .map(|(_, nav)| nav),
             _ => None,
         }
     }
@@ -138,11 +137,10 @@ impl App {
     /// letters; otherwise the keys move, switch the view, play and pause, or go to the page's search and sort.
     fn on_event(&mut self, event: &Event, env: &Env, two_pages: bool) {
         let k = &self.keys;
-        let text = if let Event::Text(t) = event { Some(t.as_str()) } else { None };
         let pressed = |key: Key| matches!(event, Event::Key { key: pressed, pressed: true, .. } if *pressed == key);
         // The panes that take over the keyboard come first.
         if self.help {
-            if text == Some(k.help.as_str()) || pressed(Key::Escape) {
+            if keyboard::bound(event, &k.help) || pressed(Key::Escape) {
                 self.help = false;
             }
             return;
@@ -171,11 +169,11 @@ impl App {
             if !(prompting && !takes_text) {
                 self.prompt(two_pages).nav(nav);
             }
-        } else if !prompting && text == Some(k.view.as_str()) {
+        } else if !prompting && keyboard::bound(event, &k.view) {
             self.view = self.view.toggled();
-        } else if !prompting && text == Some(k.help.as_str()) {
+        } else if !prompting && keyboard::bound(event, &k.help) {
             self.help = true;
-        } else if (!prompting || takes_text) && text == Some(k.options.as_str()) {
+        } else if !prompting && keyboard::bound(event, &k.options) {
             // The highlighted item's options, or the playing one's when nothing is highlighted.
             self.prompt(two_pages).ask_options();
         } else if pressed(Key::Space) && !takes_text {
@@ -220,7 +218,7 @@ impl eframe::App for App {
         let playing = status.as_ref().and_then(|s| s.song);
         let current = playing.and_then(|p| queue.get(p));
         let two_pages = current.is_some();
-        self.switch_focus(two_pages);
+        self.tab(two_pages);
 
         // Only a pointer that did something this frame may take the focus or the highlight.
         let used = |e: &Event| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. });
@@ -281,27 +279,33 @@ impl App {
         }
     }
 
-    /// Without a song there is only the album grid. Tab switches the focus between the two pages.
-    fn switch_focus(&mut self, two_pages: bool) {
+    /// Without a song there is only the album grid. Tab switches the focus between the two pages; while a search field
+    /// has the keyboard (where the options key types its character) it opens the options instead.
+    fn tab(&mut self, two_pages: bool) {
         if !two_pages {
             self.focus = Focus::Albums;
-        } else if self.tab % 2 == 1 {
+        }
+        let presses = std::mem::take(&mut self.tab);
+        if presses == 0 {
+            return;
+        }
+        if !self.help && self.prompt(two_pages).takes_text() {
+            self.prompt(two_pages).ask_options();
+        } else if two_pages && presses % 2 == 1 {
             self.focus = self.focus.toggled();
         }
-        self.tab = 0;
     }
 
-    /// The keys of this frame. The arrow keys, the options key and, while the options or the keybinds are open, the typed
-    /// keys are ours: no widget under them (the search field, say) should see them.
+    /// The keys of this frame. The arrow keys and, while the options or the keybinds are open, the typed keys are ours:
+    /// no widget under them (the search field, say) should see them.
     fn input(&mut self, ui: &egui::Ui, env: &Env, two_pages: bool) {
         for event in &ui.input(|i| i.events.clone()) {
             self.on_event(event, env, two_pages);
         }
-        let options = self.keys.options.clone();
         let swallow = self.help || self.options.as_ref().is_some_and(Options::swallows_keys);
         let ours = |e: &Event| match e {
             Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. } => true,
-            Event::Text(t) => *t == options || swallow,
+            Event::Text(_) => swallow,
             Event::Key { key, .. } => swallow && *key != Key::Escape,
             _ => false,
         };

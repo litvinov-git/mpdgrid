@@ -14,7 +14,7 @@ What the album grid and the queue have in common: the search field, the sort lis
   the page handles a click and a key the same way. `FLIP` is the flip letter on both pages.
 - `matches(items)`: the search's matches, `None` without a search text (`searching()`). `highlighted(focused)`: the item to
   mark.
-- `close_after_play()`: Enter played the highlighted item; a search closes. `done_sorting()` closes the sort list.
+- `close_if_searching()`: the highlighted item was played or its options opened; a search closes. `done_sorting()` closes the sort list.
 - `ask_options` / `answer_options` / `take_target`: the options request (see `options.rs`).
 - `takes_text()` is true while the search field has the keyboard (Space types a space; the move letters type letters).
 

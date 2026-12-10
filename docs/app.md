@@ -17,9 +17,10 @@ It implements `eframe::App`.
 ## One frame (`ui`)
 1. `scrolling.apply` (FastFrame's wheel/touchpad tuning) and `remember_zoom` (saves Ctrl +/- unless the config sets a scale).
 2. Snapshot of the player (`Backend::shared`): albums, queue, status, error, stored playlists. Build the `Env`.
-3. `switch_focus`: Tab toggles the focused page. Without a song there is only the album grid, so the focus is Albums.
-4. `input`: every key event goes to `on_event`; then the keys we own are removed from egui's input (arrows, the options
-   key, and every typed key while a pane is open) so widgets behind them do not react.
+3. `tab`: Tab toggles the focused page, or, while searching, opens the options. Without a song
+   there is only the album grid, so the focus is Albums.
+4. `input`: every key event goes to `on_event`; then the keys we own are removed from egui's input (arrows,
+   and every typed key while a pane is open) so widgets behind them do not react.
 5. The playbar (bottom panel, no margin, no separator: its progress line is its top edge).
 6. `pages`: lays out the page(s) or the pane and returns what a click on an option chose.
 7. Carry out a chosen option (`run_option`); if a page answered an options request, open the options pane.
