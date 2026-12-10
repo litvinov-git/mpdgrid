@@ -87,6 +87,10 @@ pub struct Config {
     pub now_playing_scale: f32,
     /// Whether the pointer focuses the panel and highlights the item it moves over. Off, only the keys do.
     pub mouse_focus: bool,
+    /// In a wide window the split view puts Now playing on the right, not the left.
+    pub now_playing_right: bool,
+    /// In a tall window the split view puts Now playing at the bottom, not the top.
+    pub now_playing_bottom: bool,
     pub keys: Keys,
 }
 
@@ -98,6 +102,8 @@ impl Default for Config {
             ui_scale: None,
             now_playing_scale: 1.0,
             mouse_focus: true,
+            now_playing_right: false,
+            now_playing_bottom: false,
             keys: Keys::default(),
         }
     }
@@ -114,6 +120,10 @@ mpd_addr = \"127.0.0.1:6600\"
 
 # Moving the mouse over a panel or an item focuses it. Set to false to focus with the keys only (clicks still play).
 # mouse_focus = true
+
+# The side Now playing takes in the split view: left or (true) right in a wide window, top or (true) bottom in a tall one.
+# now_playing_right = false
+# now_playing_bottom = false
 
 # Size of the Now playing text and spacing relative to the albums page.
 now_playing_scale = 1.0

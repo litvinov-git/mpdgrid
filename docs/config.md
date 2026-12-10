@@ -7,7 +7,8 @@ defaults on the first run.
 `music_dir` (the same folder as `music_directory` in `mpd.conf`, used to find cover images; `~` is expanded),
 `mpd_addr`, `ui_scale` (optional; when unset the last Ctrl +/- scale is remembered), `now_playing_scale` (Now playing's
 text size relative to the albums, clamped to 0.25 to 4), `mouse_focus` (default true: the pointer focuses the panel and
-highlights the item it moves over; false leaves focus to the keys, clicks still play), and `keys`.
+highlights the item it moves over; false leaves focus to the keys, clicks still play), `now_playing_right` and
+`now_playing_bottom` (default false: the split view puts Now playing on the left / top), and `keys`.
 
 ## `Keys`
 Single characters: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `up`/`down`/`left`/`right`

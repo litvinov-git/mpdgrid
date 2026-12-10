@@ -40,7 +40,8 @@ In this order, first match wins:
 7. Anything else goes to the focused page (`page_handle`): `f`, `s`, Esc inside a prompt, sort letters.
 
 ## Layout (`pages`)
-- Split view with a song: Now playing in a left panel (a top panel in a tall window), half the size (on top, no taller
+- Split view with a song: Now playing in a left panel (a top panel in a tall window; right / bottom with the config's
+  `now_playing_right` / `now_playing_bottom`), half the size (on top, no taller
   than its cover); a left panel with the cover on top is no wider than the cover
   (`MIN_SIDE_PANEL` at least; the keybinds pane keeps the half); the albums in the
   central panel. The options pane replaces Now playing's content. With `mouse_focus`, moving or clicking the pointer focuses the panel

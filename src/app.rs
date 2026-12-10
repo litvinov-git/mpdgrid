@@ -44,6 +44,9 @@ pub struct App {
     now_playing_scale: f32,
     /// The pointer focuses the panel and highlights the item it moves over (config).
     mouse_focus: bool,
+    /// The split view puts Now playing on the right (wide window) or at the bottom (tall one) (config).
+    right: bool,
+    bottom: bool,
     /// What is saved between runs: the view, and the last scale when the config sets none.
     state: State,
     remember_zoom: bool,
@@ -69,6 +72,8 @@ impl App {
             playbar: Default::default(),
             now_playing_scale: cfg.now_playing_scale,
             mouse_focus: cfg.mouse_focus,
+            right: cfg.now_playing_right,
+            bottom: cfg.now_playing_bottom,
             state,
             remember_zoom: cfg.ui_scale.is_none(),
             zoom,
@@ -345,20 +350,27 @@ impl App {
                     } else {
                         half
                     };
-                    egui::Panel::left("now_playing").exact_size(width)
+                    let side = if self.right { egui::Panel::right } else { egui::Panel::left };
+                    side("now_playing").exact_size(width)
                 } else {
                     // On top it takes half the height, but is no taller than its cover (half the width inside the
                     // margins), so the space under the cover is the same as above it. A narrow one keeps the half.
                     let (half, width) = (avail.y / 2.0, avail.x - 2.0 * margin);
                     let side_by_side = width > half - margin;
-                    let height = if side_by_side { half.min(width / 2.0 + margin) } else { half };
-                    egui::Panel::top("now_playing").exact_size(height)
+                    // At the bottom it also keeps a margin under the cover, against the playbar.
+                    let around = if self.bottom { 2.0 * margin } else { margin };
+                    let height = if side_by_side { half.min(width / 2.0 + around) } else { half };
+                    let side = if self.bottom { egui::Panel::bottom } else { egui::Panel::top };
+                    side("now_playing").exact_size(height)
                 };
                 // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers. Side
                 // by side, the grid's margin alone parts the two, so that gap is no wider than the others.
                 let mut frame = page(ui.style());
                 if avail.x > avail.y {
-                    frame.inner_margin.right = 0;
+                    let margin = &mut frame.inner_margin;
+                    *(if self.right { &mut margin.left } else { &mut margin.right }) = 0;
+                } else if self.bottom {
+                    frame.inner_margin.bottom = MARGIN;
                 }
                 let left = panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
                     if pane_open {
