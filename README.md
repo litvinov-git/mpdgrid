@@ -14,8 +14,6 @@ Split view (above) or one page at a time (`v`); the layout follows the shape and
 
 ### Window sizes
 <p>
-  <img src="screenshots/tall.jpg" width="38%" alt="A tall window: Now playing on top, the albums below">
-  <img src="screenshots/small.jpg" width="35%" alt="A small window in split view">
   <img src="screenshots/small-single.jpg" width="25%" alt="A small narrow window showing Now playing alone">
 </p>
 
