@@ -43,7 +43,7 @@ The window shows Now playing and the albums side by side (stacked in a tall wind
 | `Enter` | Play the highlighted album or song. |
 | `Space` | Play or pause. |
 | `f` | Search the focused page, the albums or the songs of the queue: a field opens and the list is fuzzy-filtered as you type. `Enter` plays the best match (or the one you moved to with the arrows). `Esc` leaves the field, a second `Esc` closes the search, and `s` then goes straight to sorting. |
-| `s` | Sort the focused page by a single letter. Albums: `A` artist, `T` title, `Y` year, `N` new, `R` random, `F` flips the order. The queue: `N` number (the album's order), `R` random, `F` flip. Sorting the queue reorders MPD's queue; the song that is playing keeps playing. |
+| `s` | Sort the focused page by a single letter. Albums: `A` artist, `T` title, `Y` year, `N` new, `R` random, `I` inverts the order. The queue: `N` number (the album's order), `R` random, `I` invert. `f` goes from the sort list to the search. Sorting the queue reorders MPD's queue; the song that is playing keeps playing. |
 | `;` | Options for the highlighted album or song (see below). |
 | `?` | List the keybinds. |
 | `Esc` | Close what is open, then clear the highlight. |

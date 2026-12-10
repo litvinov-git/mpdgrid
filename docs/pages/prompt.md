@@ -5,13 +5,13 @@ What the album grid and the queue have in common: the search field, the sort lis
 ## `Prompt`
 `mode` (`Idle`, `Search`, `Sort`), `query`, the highlight `selected`, and the moves, Enter and scroll flags waiting for the page.
 
-- `handle(event, keys) -> Out`: `f` opens the search, `s` the sort list, Esc closes (a search also clears); in the sort list a
+- `handle(event, keys) -> Out`: `f` opens the search, `s` the sort list (where `f` goes on to the search), Esc closes (a search also clears); in the sort list a
   letter comes back as `Out::Sort(char)` for the page to interpret.
 - `nav(nav)`: records a move or Enter. `frame(len, cols) -> Frame` applies them: the new `selected`, `enter`, and `Frame::scroll`
   (to the top after a new search, to the highlight after a move).
 - `controls(ui, salt, sorts) -> Option<char>`: the search field (FastFrame `Input::search`, no box; a change resets the
   highlight and the scroll) or the sort key guide (`widgets.md`), whichever is open. A clicked entry returns its letter, so
-  the page handles a click and a key the same way. `FLIP` is the flip letter on both pages.
+  the page handles a click and a key the same way. `INVERT` is the invert letter on both pages.
 - `matches(items)`: the search's matches, `None` without a search text (`searching()`). `highlighted(focused)`: the item to
   mark.
 - `typing`: the open search field has the keyboard. Esc clears it (a second Esc closes); `controls` keeps it in step with

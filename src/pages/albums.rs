@@ -3,7 +3,7 @@
 use super::Env;
 use super::draw_cover;
 use super::options::Target;
-use super::prompt::{FLIP, Out, Prompt};
+use super::prompt::{INVERT, Out, Prompt};
 use super::widgets::entry;
 use crate::{
     backend::Backend,
@@ -29,7 +29,7 @@ pub struct State {
     pub prompt: Prompt,
     /// The order of the grid while nothing is searched for.
     sort: Sort,
-    /// That order is flipped.
+    /// That order is inverted.
     reverse: bool,
     /// Picks the order of the random sort.
     seed: u64,
@@ -38,7 +38,7 @@ pub struct State {
 }
 
 impl Default for State {
-    /// Starts sorted by artist, nothing flipped.
+    /// Starts sorted by artist, nothing inverted.
     fn default() -> Self {
         // The albums start with their first cover highlighted.
         let mut prompt = Prompt::default();
@@ -55,10 +55,10 @@ impl State {
         }
     }
 
-    /// A sort letter: flips the order, or sorts anew, unflipped (a random order is shuffled again each time). Closes the
+    /// A sort letter: inverts the order, or sorts anew, not inverted (a random order is shuffled again each time). Closes the
     /// sort list.
     fn sort(&mut self, letter: char) {
-        if letter == FLIP {
+        if letter == INVERT {
             self.reverse = !self.reverse;
         } else if let Some(sort) = Sort::from_key(letter) {
             (self.sort, self.reverse, self.seed) = (sort, false, library::seed());
@@ -76,7 +76,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     let playing = env.current().and_then(|s| Path::new(&s.file).parent().map(|p| p.to_string_lossy().into_owned()));
     // The search field and the sort list are there only while open, above the grid.
     let sorts = Sort::ALL.iter().map(|s| entry(&s.key().to_string(), s.label(), *s == st.sort));
-    let entries: Vec<_> = sorts.chain([entry(&FLIP.to_string(), "flip", st.reverse)]).collect();
+    let entries: Vec<_> = sorts.chain([entry(&INVERT.to_string(), "invert", st.reverse)]).collect();
     if let Some(letter) = st.prompt.controls(ui, "albums", &entries, focused) {
         st.sort(letter);
     }

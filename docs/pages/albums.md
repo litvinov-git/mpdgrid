@@ -4,7 +4,7 @@ The album grid.
 
 ## State
 `State { prompt: Prompt, sort, reverse, seed, played }` (`played` tells the app the queue was replaced). `handle(event, keys)` passes an event to the prompt. `sort(letter)` applies a sort
-letter, typed or clicked (`a`, `t`, `y`, `n`, `r`; `f` flips), and closes the sort list; a new sort undoes the flip, and
+letter, typed or clicked (`a`, `t`, `y`, `n`, `r`; `i` inverts), and closes the sort list; a new sort undoes the inversion, and
 `Random` reshuffles.
 
 ## `show(ui, state, focused, env, covers, backend)`

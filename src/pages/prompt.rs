@@ -18,8 +18,8 @@ pub enum Mode {
     Sort,
 }
 
-/// The sort letter that flips (reverses) the current order, on either page.
-pub const FLIP: char = 'f';
+/// The sort letter that inverts (reverses) the current order, on either page.
+pub const INVERT: char = 'i';
 
 /// What an event did that its page has to carry out.
 pub enum Out {
@@ -149,6 +149,8 @@ impl Prompt {
             Mode::Search if pressed(Key::Escape) && self.typing && self.searching() => self.typing = false,
             Mode::Search if pressed(Key::Escape) => self.close_search(),
             Mode::Sort if pressed(Key::Escape) || keys.sort.pressed(event) => self.mode = Mode::Idle,
+            // The search takes over from the sort list.
+            Mode::Sort if keys.search.pressed(event) => self.type_search(),
             Mode::Sort => return keyboard::typed(event).map_or(Out::None, Out::Sort),
             _ => {}
         }
@@ -366,5 +368,9 @@ mod tests {
         assert!(prompt.mode == Mode::Sort && prompt.query.is_empty());
         send(&mut prompt, press(Key::S, "s"), true);
         assert!(prompt.idle());
+        // The search key goes from the sort list straight to the search, without typing itself.
+        send(&mut prompt, press(Key::S, "s"), true);
+        send(&mut prompt, press(Key::F, "f"), true);
+        assert!(prompt.takes_text() && prompt.query.is_empty());
     }
 }

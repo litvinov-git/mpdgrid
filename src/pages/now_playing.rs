@@ -2,7 +2,7 @@
 //! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
 use super::options::Target;
-use super::prompt::{FLIP, Out, Prompt};
+use super::prompt::{INVERT, Out, Prompt};
 use super::widgets::{Entry, entry, row, rows, soft};
 use super::{Env, WIDE_LIST, cover_page, fmt_time, heading, list_size, text_size};
 use crate::{
@@ -21,8 +21,8 @@ pub struct State {
     pub prompt: Prompt,
     /// The last order picked was random, not by number.
     random: bool,
-    /// The queue was flipped since that order was picked.
-    flipped: bool,
+    /// The queue was inverted since that order was picked.
+    inverted: bool,
 }
 
 impl State {
@@ -36,7 +36,7 @@ impl State {
 
     /// The queue was replaced by an album, which is in number order again.
     pub fn reset_sort(&mut self) {
-        (self.random, self.flipped) = (false, false);
+        (self.random, self.inverted) = (false, false);
     }
 
     /// Feeds one input event: the keys that open the prompts, and the letters of the sort list.
@@ -52,21 +52,21 @@ impl State {
             return;
         }
         match letter {
-            FLIP => self.flipped = !self.flipped,
-            _ => (self.random, self.flipped) = (letter == 'r', false),
+            INVERT => self.inverted = !self.inverted,
+            _ => (self.random, self.inverted) = (letter == 'r', false),
         }
         self.prompt.done_sorting();
     }
 
     /// The sort guide's entries.
     fn sort_entries(&self) -> Vec<Entry> {
-        let current = [!self.random, self.random, self.flipped];
+        let current = [!self.random, self.random, self.inverted];
         SORTS.iter().zip(current).map(|((key, name), current)| entry(key, name, current)).collect()
     }
 }
 
-/// The sort letters of the queue and what they are called: number (the right order), random and flip.
-const SORTS: [(&str, &str); 3] = [("n", "number"), ("r", "random"), ("f", "flip")];
+/// The sort letters of the queue and what they are called: number (the right order), random and invert.
+const SORTS: [(&str, &str); 3] = [("n", "number"), ("r", "random"), ("i", "invert")];
 
 /// Puts the queue in the order a sort letter asks for. The song that is playing keeps playing.
 /// Returns false for a letter that is not a sort.
@@ -87,7 +87,7 @@ fn reorder(letter: char, queue: &[Track], playing: Option<usize>, backend: &Back
                 songs.insert(0, now);
             }
         }
-        FLIP => songs.reverse(),
+        INVERT => songs.reverse(),
         _ => return false,
     }
     backend.send(Cmd::Order(songs.iter().map(|s| s.id).collect()));

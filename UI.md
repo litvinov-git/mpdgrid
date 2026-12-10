@@ -201,15 +201,15 @@ At the bottom of the whole window, in every view, whenever there is a current so
 
 ## 10. Sort (`s`)
 - A key guide above the list, in the same place as the search field. The list takes **letters only** (no arrows, no
-  highlight shown). Choosing closes it and goes back to the top; Esc or the sort key closes.
+  highlight shown). Choosing closes it and goes back to the top; Esc or the sort key closes; the search key goes on to the search.
 
 | Page | Entries |
 | --- | --- |
-| Albums | `A` Artist, `T` Title, `Y` Year, `N` New, `R` Random, `F` Flip |
-| Queue | `N` Number, `R` Random, `F` Flip |
+| Albums | `A` Artist, `T` Title, `Y` Year, `N` New, `R` Random, `I` Invert |
+| Queue | `N` Number, `R` Random, `I` Invert |
 
-- Underlined: the **last sort used**, and Flip if the order is flipped. Albums start at Artist, the queue at Number.
-- Picking a new sort **turns Flip off**.
+- Underlined: the **last sort used**, and Invert if the order is inverted. Albums start at Artist, the queue at Number.
+- Picking a new sort **turns Invert off**.
 - Albums: Artist (then year, title), New = newest first, Random reshuffles each time it is picked.
 - Queue sorts **really reorder MPD's queue**; the playing song keeps playing. Random puts the playing song first. Playing
   an album resets the guide to Number.

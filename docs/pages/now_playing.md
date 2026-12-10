@@ -3,9 +3,9 @@
 The cover and the queue. A wide pane puts the cover on the left and the songs on the right; a tall one puts the cover on top.
 
 ## State
-`State { prompt, random, flipped }` (the same prompts as the grid; the last two are the sort the guide underlines). `focus_playing(position)` puts the highlight on the playing song when the
+`State { prompt, random, inverted }` (the same prompts as the grid; the last two are the sort the guide underlines). `focus_playing(position)` puts the highlight on the playing song when the
 page gets a highlight it did not have. `handle` passes events to the prompt; a sort letter reorders the queue.
-The guide underlines the last sort used (and Flip, if flipped since); before any, number. Playing an album from the grid resets it to number.
+The guide underlines the last sort used (and Invert, if inverted since); before any, number. Playing an album from the grid resets it to number.
 
 ## Drawing (`show`, `tracks`)
 - The album name and artist as a centred heading (`heading`), then the search field or the sort list (only while open), then the rows.
@@ -18,5 +18,5 @@ The guide underlines the last sort used (and Flip, if flipped since); before any
   one (`Cmd::PlayPos`) and closes the search.
 
 ## Sorting the queue (`reorder`)
-Letters `n` (number: disc, track, file), `r` (random: the playing song first, the rest shuffled) and `f` (flip) compute the
+Letters `n` (number: disc, track, file), `r` (random: the playing song first, the rest shuffled) and `i` (invert) compute the
 new order as song ids and send `Cmd::Order`; the playing song keeps playing. This changes MPD's real queue.
