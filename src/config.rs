@@ -1,6 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use crate::input::keyboard::Bind;
+use crate::{input::keyboard::Bind, view::Direction};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -23,14 +23,9 @@ pub struct Keys {
     pub view: Bind,
     /// Opens the options (add to a playlist, queue, new playlist) of the highlighted item.
     pub options: Bind,
-    /// Move up, down, left and right, like the arrow keys.
-    pub up: Bind,
-    pub down: Bind,
-    pub left: Bind,
-    pub right: Bind,
-    /// Focus the page on the left or right (top or bottom in a tall window).
-    pub focus_left: Bind,
-    pub focus_right: Bind,
+    /// The motion keys: up, left, down, right (like `w a s d`). They move the highlight; with Shift they focus the page
+    /// that way.
+    pub motion: [Bind; 4],
     /// Play the next or the previous song.
     pub next: Bind,
     pub previous: Bind,
@@ -45,12 +40,7 @@ impl Default for Keys {
             help: key("?"),
             view: key("v"),
             options: key(";"),
-            up: key("i"),
-            down: key("k"),
-            left: key("j"),
-            right: key("l"),
-            focus_left: key("shift+j"),
-            focus_right: key("shift+l"),
+            motion: ["i", "j", "k", "l"].map(key),
             next: key("n"),
             previous: key("p"),
         }
@@ -80,23 +70,30 @@ const TAKEN: [&str; 17] = [
 ];
 
 impl Keys {
+    /// The motion keys, each with its direction.
+    pub fn motions(&self) -> [(Direction, &Bind); 4] {
+        std::array::from_fn(|i| (Direction::ALL[i], &self.motion[i]))
+    }
+
+    /// The binds that focus a page: the motion keys with Shift.
+    pub fn focus(&self) -> [(Direction, Bind); 4] {
+        self.motions().map(|(way, bind)| (way, bind.shifted()))
+    }
+
     /// No two binds may be the same, and none may be a key that is taken.
     fn check(&self) -> Result<(), String> {
-        let all = [
+        let mut all = vec![
             ("search", &self.search),
             ("sort", &self.sort),
             ("help", &self.help),
             ("view", &self.view),
             ("options", &self.options),
-            ("up", &self.up),
-            ("down", &self.down),
-            ("left", &self.left),
-            ("right", &self.right),
-            ("focus_left", &self.focus_left),
-            ("focus_right", &self.focus_right),
             ("next", &self.next),
             ("previous", &self.previous),
         ];
+        let focus = self.focus();
+        all.extend(self.motion.iter().map(|bind| ("motion", bind)));
+        all.extend(focus.iter().map(|(_, bind)| ("motion with Shift", bind)));
         let taken: Vec<Bind> = TAKEN.iter().filter_map(|t| t.parse().ok()).collect();
         for (i, (a, ka)) in all.iter().enumerate() {
             if taken.contains(ka) {
@@ -171,12 +168,8 @@ sort = \"s\"    # choose the order of the albums
 help = \"?\"    # list the keybinds
 view = \"v\"    # switch between the split view and one page at a time
 options = \";\" # add the highlighted album or song to a playlist or the queue
-up = \"i\"      # move, like the arrow keys
-down = \"k\"
-left = \"j\"
-right = \"l\"
-focus_left = \"shift+j\"  # the page on the left (top in a tall window)
-focus_right = \"shift+l\" # the page on the right (bottom)
+# Move up, left, down, right (or [\"w\", \"a\", \"s\", \"d\"], with another sort key). With Shift: focus the page that way.
+motion = [\"i\", \"j\", \"k\", \"l\"]
 next = \"n\"
 previous = \"p\"
 ";
@@ -235,7 +228,16 @@ mod tests {
                 .and_then(|c| c.keys.check().map_err(drop))
         };
         assert!(with("search = \"ctrl+f\"\nsort = \"f\"").is_ok());
-        for bad in ["search = \"ff\"", "sort = \"f\"", "up = \"v\"", "view = \"space\"", "view = \"ctrl+v\""] {
+        assert!(with("motion = [\"w\", \"a\", \"s\", \"d\"]\nsort = \"o\"").is_ok());
+        for bad in [
+            "search = \"ff\"",
+            "sort = \"f\"",
+            "motion = [\"v\", \"j\", \"k\", \"l\"]",
+            "view = \"space\"",
+            "view = \"ctrl+v\"",
+            "view = \"shift+i\"",
+            "motion = [\"w\", \"a\", \"s\", \"d\"]",
+        ] {
             assert!(with(bad).is_err(), "{bad}");
         }
     }

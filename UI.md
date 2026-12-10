@@ -82,7 +82,7 @@ page margin between its content and the playbar.
 - Side by side or with Now playing on top, the first row of albums lines up with the page margin like the cover does.
 
 ### Single view
-The focused page alone. Shift+J / Shift+L switch the page.
+The focused page alone. Shift with a motion key switches the page.
 
 ### No song
 Only the album grid (and the playbar is absent). The grid has the focus.
@@ -91,7 +91,7 @@ Only the album grid (and the playbar is absent). The grid has the focus.
 - **A page is always focused** (Albums or Now playing): never "nothing". The keys act on it.
 - **Whether a page has a highlighted item is separate**, and each page remembers its own.
 - There is **one highlight**, shared by keys and pointer, and it looks like hover.
-- **Shift+J / Shift+L** focus the left / right page (top / bottom in a tall window). Tab does nothing.
+- **Shift with a motion key** focuses the page that way: up or left the first, down or right the second. Tab does nothing.
 - **Pointer** (config `mouse_focus`, default true):
   - moving over a panel focuses it (not while a search is being typed); moving between panels does **not** move that panel's highlight by itself;
   - moving over an item highlights it;
@@ -249,8 +249,8 @@ An action done closes the pane.
 | --- | --- | --- |
 | `f` / `s` / `;` | search / sort / options | yes |
 | `?` / `v` | keybinds / view | yes |
-| `i` `k` `j` `l` | up, down, left, right | yes |
-| Shift+J / Shift+L | focus the left / right page | yes |
+| `i` `j` `k` `l` | motion: up, left, down, right | yes, as one list |
+| Shift + motion | focus the page that way | follows the motion keys |
 | `n` / `p` | next / previous song | yes |
 | Up / Down | move | no |
 | Left / Right | seek 5 s back / forward (while typing a search: move) | no |

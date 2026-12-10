@@ -13,7 +13,7 @@ use crate::{
         prompt::Prompt,
     },
     player::Cmd,
-    view::{Focus, Nav},
+    view::{Direction, Focus, Nav},
 };
 use egui::{Event, Key};
 
@@ -155,10 +155,9 @@ impl App {
         } else if !prompting && k.options.pressed(event) {
             // The highlighted item's options, or the playing one's when nothing is highlighted.
             self.prompt(two_pages).ask_options();
-        } else if !prompting && k.focus_left.pressed(event) {
-            self.focus_side(true, two_pages);
-        } else if !prompting && k.focus_right.pressed(event) {
-            self.focus_side(false, two_pages);
+        } else if !prompting && let Some((way, _)) = k.focus().into_iter().find(|(_, bind)| bind.pressed(event)) {
+            // Side by side or stacked, any direction leads somewhere: back to the first page or on to the second.
+            self.focus_side(way.is_backward(), two_pages);
         } else if !takes_text && !(prompting && keyboard::typed(event).is_some()) && self.playback(event, env) {
         } else if pressed(Key::Escape) && self.prompt(two_pages).idle() {
             self.prompt(two_pages).item = false;
@@ -211,22 +210,14 @@ impl App {
 /// The move a key stands for: up, down or Enter, or one of the configured letters (while no letters are being typed
 /// into a prompt). The left and right arrows move only while typing in the search field; otherwise they seek.
 fn movement(k: &Keys, event: &Event, prompting: bool, typing: bool) -> Option<Nav> {
-    let fixed = [
-        (Key::ArrowUp, Nav::Up),
-        (Key::ArrowDown, Nav::Down),
-        (Key::ArrowLeft, Nav::Left),
-        (Key::ArrowRight, Nav::Right),
-        (Key::Enter, Nav::Enter),
-    ]
-    .into_iter()
-    .find(|(key, _)| keyboard::plain(event, *key) && (typing || !matches!(key, Key::ArrowLeft | Key::ArrowRight)))
-    .map(|(_, nav)| nav);
-    fixed.or_else(|| {
-        [(&k.up, Nav::Up), (&k.down, Nav::Down), (&k.left, Nav::Left), (&k.right, Nav::Right)]
-            .into_iter()
-            .find(|(key, _)| !prompting && key.pressed(event))
-            .map(|(_, nav)| nav)
-    })
+    if keyboard::plain(event, Key::Enter) {
+        return Some(Nav::Enter);
+    }
+    let sideways = |way: Direction| matches!(way, Direction::Left | Direction::Right);
+    let arrow =
+        Direction::ALL.into_iter().find(|&way| keyboard::plain(event, way.arrow()) && (typing || !sideways(way)));
+    let letter = || k.motions().into_iter().find(|(_, bind)| !prompting && bind.pressed(event)).map(|(way, _)| way);
+    arrow.or_else(letter).map(Nav::Move)
 }
 
 #[cfg(test)]

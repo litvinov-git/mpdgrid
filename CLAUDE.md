@@ -37,7 +37,7 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 
 ### Layout model: view, focus, item
 - `View` (`v`): `Split` (Now playing left or top, or right or bottom by config; albums the rest) or `Single` (one page). Remembered.
-- `Focus`: which page the keys act on, **always one of the two**; Shift+J/L or the pointer moving over a panel changes it (not while a search is typed). In the
+- `Focus`: which page the keys act on, **always one of the two**; Shift+motion keys or the pointer moving over a panel changes it (not while a search is typed). In the
   single view also the page shown.
 - `Prompt::item`: whether that page has a highlighted item (each page its own). **Esc** closes what is open, then drops it; a
   move key or the search brings it back. There is **one** highlight for keys and pointer, drawn as hover: the pointer moving
@@ -47,7 +47,7 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ### Keys
 Binds match egui **key events**, not typed text (`input/keyboard.rs`), so they work on any layout; no bind acts in a
 text field. A search takes two Esc: leave the field, then close. Modifiers must match exactly. Configurable (`[keys]` in the config, a key or a combo like `ctrl+f`): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
-`up i`, `down k`, `left j`, `right l`, `focus_left shift+j`, `focus_right shift+l`, `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
+`motion [i j k l]` (up, left, down, right; with Shift: focus that way), `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `i` invert; queue `n r i` (number, random, invert;
 these **really reorder MPD's queue**). Options letters: `a q n`. In a text field (search, playlist name) only the arrow keys and
 Enter/Esc act; letters type.
@@ -100,7 +100,7 @@ pages/options: Options state machine + the pane
   `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
 - State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
 - Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
-- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); Shift+J/L pick the page.
+- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); Shift+J/L (any motion key) pick the page.
 
 ## Decisions and gotchas learned
 - **Renderer**: eframe with **glow** (`default-features = false`, features `glow wayland x11 default_fonts clipboard accesskit`).

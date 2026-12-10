@@ -94,10 +94,10 @@ impl Prompt {
     /// Records a move or Enter; the page applies them in `frame`.
     pub fn nav(&mut self, nav: Nav) {
         match nav {
-            Nav::Left => self.steps.0 -= 1,
-            Nav::Right => self.steps.0 += 1,
-            Nav::Up => self.steps.1 -= 1,
-            Nav::Down => self.steps.1 += 1,
+            Nav::Move(direction) => {
+                let (columns, rows) = direction.step();
+                (self.steps.0, self.steps.1) = (self.steps.0 + columns, self.steps.1 + rows);
+            }
             Nav::Enter => self.enter = true,
         }
     }

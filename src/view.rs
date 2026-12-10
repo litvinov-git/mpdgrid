@@ -1,6 +1,7 @@
 //! How the app is laid out: the view (split or one page at a time), which page has the focus, and the moves
 //! the keys make.
 
+use egui::Key;
 use serde::{Deserialize, Serialize};
 
 /// Whether Now playing and the albums share the window or take it one at a time. Saved between runs.
@@ -40,13 +41,49 @@ impl Focus {
     }
 }
 
-/// A move or a choice: the arrows (or the configured letters) and Enter.
+/// Which way a motion goes: the arrows and the configured motion keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Up,
+    Left,
+    Down,
+    Right,
+}
+
+impl Direction {
+    /// All four, in the order of the config's `motion` list.
+    pub const ALL: [Direction; 4] = [Direction::Up, Direction::Left, Direction::Down, Direction::Right];
+
+    /// The arrow key that points this way.
+    pub fn arrow(self) -> Key {
+        match self {
+            Direction::Up => Key::ArrowUp,
+            Direction::Left => Key::ArrowLeft,
+            Direction::Down => Key::ArrowDown,
+            Direction::Right => Key::ArrowRight,
+        }
+    }
+
+    /// The move as (columns, rows).
+    pub fn step(self) -> (i32, i32) {
+        match self {
+            Direction::Up => (0, -1),
+            Direction::Left => (-1, 0),
+            Direction::Down => (0, 1),
+            Direction::Right => (1, 0),
+        }
+    }
+
+    /// Leads to the first page of the split view (left of a wide window, top of a tall one), not the second.
+    pub fn is_backward(self) -> bool {
+        matches!(self, Direction::Up | Direction::Left)
+    }
+}
+
+/// What the keyboard asks of a list: a move of the highlight, or Enter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nav {
-    Up,
-    Down,
-    Left,
-    Right,
+    Move(Direction),
     Enter,
 }
 

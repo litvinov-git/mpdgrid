@@ -65,6 +65,11 @@ impl<'de> Deserialize<'de> for Bind {
 }
 
 impl Bind {
+    /// The same key with Shift.
+    pub fn shifted(&self) -> Self {
+        Self { shift: Some(true), ..self.clone() }
+    }
+
     /// The bind as shown to the user: `F`, `Ctrl + F`.
     pub fn label(&self) -> String {
         let modifiers = [(self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift == Some(true), "Shift")];

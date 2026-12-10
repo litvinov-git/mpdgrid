@@ -11,8 +11,8 @@ highlights the item it moves over; false leaves focus to the keys, clicks still 
 `now_playing_bottom` (default false: the split view puts Now playing on the left / top), and `keys`.
 
 ## `Keys`
-A key alone or with modifiers: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `up`/`down`/`left`/`right`
-(`i`/`k`/`j`/`l`), `focus_left`/`focus_right` (`shift+j`/`shift+l`), `next`/`previous` (`n`/`p`). Each is parsed into a
+A key alone or with modifiers: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `motion` (a list of four:
+up, left, down, right, `i j k l`; `motions()` pairs them with their `Direction`, `focus()` does the same with Shift added), `next`/`previous` (`n`/`p`). Each is parsed into a
 `keyboard::Bind` (`input/keyboard.md`). `check` rejects two equal binds and the keys already in use (`TAKEN`: the fixed keys,
 Ctrl zoom, Ctrl+C/X/V). The arrows (left and right seek), Enter, Esc, Space and the letters inside the sort list and the options are fixed.
 
