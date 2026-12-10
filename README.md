@@ -18,7 +18,7 @@ Split view (above) or one page at a time (`v`); the layout follows the shape and
 
 ## Origin
 Technically, this is an mpd frontend (so not an actual player) built on rust, egui and fastframe. It has a simple config and caches the album covers to launch instantly. It's a tool I wanted for my own use and practice of agentic development, shared in case it is useful to someone else. This app is also used as a testing ground to determine which framework would be best to use for a larger project: egui (`main`), Qt Quick (`qt`) and Slint (`slint`).
-[BENCHMARKS.md](BENCHMARKS.md)compares them: startup time, memory, CPU and GPU use, large libraries, how much code each took, and how well each
+[BENCHMARKS.md](BENCHMARKS.md) compares them: startup time, memory, CPU and GPU use, large libraries, how much code each took, and how well each
 would take new features.
 
 ## Usage
