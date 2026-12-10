@@ -3,6 +3,22 @@ A dead simple (~2,100 lines of code) and gravely fast (~100 ms to a window once 
 
 ![mpdgrid showing the album grid next to the now playing page](screenshot.png)
 
+### Layouts
+Split view (above) or one page at a time (`v`); the layout follows the shape and size of the window.
+
+| One page: the album grid | Options for an album (`;`) |
+| --- | --- |
+| ![The album grid filling the window](screenshots/grid.jpg) | ![An album's actions and details next to the grid](screenshots/options.jpg) |
+| **Sorting (`s`)** | **Keybinds (`?`)** |
+| ![The sort keys above the album grid](screenshots/sort.jpg) | ![The list of keybinds next to the grid](screenshots/keys.jpg) |
+
+### Window sizes
+<p>
+  <img src="screenshots/tall.jpg" width="38%" alt="A tall window: Now playing on top, the albums below">
+  <img src="screenshots/small.jpg" width="35%" alt="A small window in split view">
+  <img src="screenshots/small-single.jpg" width="25%" alt="A small narrow window showing Now playing alone">
+</p>
+
 ## Why?
 Almost no music players that I found were simple enough and focused on albums. Many of them also don't look quite right. Or some that check all the boxes are GTK, meaning they take some time to launch, which I, strangely, don't like.
 ## How?
