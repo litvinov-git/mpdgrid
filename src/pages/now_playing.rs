@@ -126,7 +126,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
     let playing = env.playing;
     // The search field and the sort list are there only while open, above the songs.
     let entries = st.sort_entries();
-    if let Some(letter) = st.prompt.controls(ui, "queue", &entries) {
+    if let Some(letter) = st.prompt.controls(ui, "queue", &entries, focused) {
         st.sort(letter, queue, playing, backend);
     }
     // The rows shown: every song in the queue's order, or the matches of a search, best first.
@@ -139,7 +139,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
         && let Some(&song) = visible.get(selected)
     {
         backend.send(Cmd::PlayPos(song as u32));
-        if st.prompt.close_if_searching() {
+        if st.prompt.close_after_play() {
             return;
         }
     }
@@ -161,6 +161,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
         st.prompt.point(env.pointed, &row, i);
         if row.clicked() {
             backend.send(Cmd::PlayPos(song as u32));
+            st.prompt.close_after_play();
         }
     });
 }

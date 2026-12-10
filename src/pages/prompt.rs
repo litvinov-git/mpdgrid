@@ -35,6 +35,8 @@ pub struct Prompt {
     pub query: String,
     /// The search field has just opened and takes the keyboard next frame.
     focus: bool,
+    /// The open search field has the keyboard. Esc or a click elsewhere takes it away; the search stays.
+    typing: bool,
     /// The highlighted item (while searching, 0 is the best match).
     pub selected: usize,
     /// Whether the page has a highlighted item at all: Esc drops it, a move key or the search brings one back.
@@ -60,6 +62,7 @@ impl Default for Prompt {
             mode: Mode::Idle,
             query: String::new(),
             focus: false,
+            typing: false,
             selected: 0,
             item: false,
             steps: (0, 0),
@@ -73,14 +76,19 @@ impl Default for Prompt {
 }
 
 impl Prompt {
-    /// The search field or the sort list is open and takes the typed characters.
+    /// The search field or the sort list takes the typed characters.
     pub fn prompting(&self) -> bool {
-        self.mode != Mode::Idle
+        self.mode == Mode::Sort || self.takes_text()
+    }
+
+    /// Nothing is open: Escape has only the highlight left to drop.
+    pub fn idle(&self) -> bool {
+        self.mode == Mode::Idle
     }
 
     /// The search field has the keyboard.
     pub fn takes_text(&self) -> bool {
-        self.mode == Mode::Search
+        self.mode == Mode::Search && self.typing
     }
 
     /// Records a move or Enter; the page applies them in `frame`.
@@ -108,8 +116,7 @@ impl Prompt {
         self.want_options = true;
     }
 
-    /// Answers an options request: the highlighted item's when the page has the keyboard, else the playing one's. A
-    /// search closes: the options take over from it.
+    /// Answers an options request: the highlighted item's when the page has the keyboard, else the playing one's.
     pub fn answer_options(
         &mut self,
         focused: bool,
@@ -118,9 +125,6 @@ impl Prompt {
     ) {
         if std::mem::take(&mut self.want_options) {
             self.target = if focused { highlighted() } else { playing() };
-            if self.target.is_some() {
-                self.close_if_searching();
-            }
         }
     }
 
@@ -131,25 +135,35 @@ impl Prompt {
 
     /// The keys that open and close the prompts. Sort letters go back to the page.
     pub fn handle(&mut self, event: &Event, keys: &Keys) -> Out {
-        let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
+        let pressed = |k: Key| keyboard::plain(event, k);
         match self.mode {
-            Mode::Idle if keyboard::bound(event, &keys.search) => {
-                self.mode = Mode::Search;
-                self.focus = true;
+            Mode::Idle if keys.search.pressed(event) => self.type_search(),
+            Mode::Search if !self.typing && keys.search.pressed(event) => self.type_search(),
+            Mode::Idle if keys.sort.pressed(event) => self.mode = Mode::Sort,
+            // Sorting takes over from a search that was left: its matches are in their own order, best first.
+            Mode::Search if !self.typing && keys.sort.pressed(event) => {
+                self.close_search();
+                self.mode = Mode::Sort;
             }
-            Mode::Idle if keyboard::bound(event, &keys.sort) => self.mode = Mode::Sort,
+            // The first Escape leaves the field, the second closes the search. With nothing typed, one closes it.
+            Mode::Search if pressed(Key::Escape) && self.typing && self.searching() => self.typing = false,
             Mode::Search if pressed(Key::Escape) => self.close_search(),
-            Mode::Sort if pressed(Key::Escape) => self.mode = Mode::Idle,
+            Mode::Sort if pressed(Key::Escape) || keys.sort.pressed(event) => self.mode = Mode::Idle,
             Mode::Sort => return keyboard::typed(event).map_or(Out::None, Out::Sort),
             _ => {}
         }
         Out::None
     }
 
+    /// Opens the search, or goes back to typing in it.
+    fn type_search(&mut self) {
+        (self.mode, self.typing, self.focus) = (Mode::Search, true, true);
+    }
+
     /// Closes the search and shows everything again from the top.
     pub fn close_search(&mut self) {
         self.query.clear();
-        self.mode = Mode::Idle;
+        (self.mode, self.typing) = (Mode::Idle, false);
         self.selected = 0;
         self.top = true;
     }
@@ -161,14 +175,36 @@ impl Prompt {
         self.top = true;
     }
 
+    /// Keeps `typing` and the field's keyboard focus in step. A page without the focus lets go of the keyboard and
+    /// takes it back later; on the focused page a click into or out of the field decides.
+    fn follow(&mut self, field: &Response, focused: bool) {
+        // Not `has_focus()`, which is also false while the window is in the background: asking for the keyboard again
+        // then would redraw without end.
+        let has_keyboard = field.ctx.memory(|memory| memory.has_focus(field.id));
+        if !focused {
+            if has_keyboard {
+                field.surrender_focus();
+            }
+        } else if field.gained_focus() {
+            self.typing = true;
+        } else if field.lost_focus() {
+            self.typing = false;
+        } else if self.typing && !has_keyboard {
+            self.focus = true;
+            field.ctx.request_repaint();
+        }
+    }
+
     /// The search field or the sort guide, whichever is open, above the list. Returns the letter of the sort entry that
     /// was clicked, so a click does what its key does.
-    pub fn controls(&mut self, ui: &mut Ui, salt: &str, sorts: &[Entry]) -> Option<char> {
+    pub fn controls(&mut self, ui: &mut Ui, salt: &str, sorts: &[Entry], focused: bool) -> Option<char> {
         match self.mode {
             Mode::Idle => None,
             Mode::Search => {
                 let id = Id::unique(("search", salt));
-                if field(ui, Input::search(&mut self.query), id, &mut self.focus).changed() {
+                let shown = field(ui, Input::search(&mut self.query).clear_on_escape(false), id, &mut self.focus);
+                self.follow(&shown, focused);
+                if shown.changed() {
                     self.selected = 0;
                     self.top = true;
                 }
@@ -176,7 +212,7 @@ impl Prompt {
                 None
             }
             Mode::Sort => {
-                let chosen = guide(ui, sorts);
+                let chosen = guide(ui, sorts, true);
                 ui.add_space(4.0);
                 chosen.and_then(|n| sorts[n].0.chars().next())
             }
@@ -223,8 +259,8 @@ impl Prompt {
         }
     }
 
-    /// The highlighted item was acted on (played, or its options opened): a search closes. Returns whether it did.
-    pub fn close_if_searching(&mut self) -> bool {
+    /// An item was played (Enter or a click): a search closes (and the page stops drawing this frame). Returns whether it did.
+    pub fn close_after_play(&mut self) -> bool {
         let searching = self.mode == Mode::Search;
         if searching {
             self.close_search();
@@ -255,5 +291,80 @@ impl Frame {
         } else {
             list
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame as the app runs it: the keys first, then the field.
+    fn frame(ctx: &egui::Context, prompt: &mut Prompt, events: Vec<Event>, focused: bool, window: bool) {
+        let input = egui::RawInput { events, focused: window, ..Default::default() };
+        let _ = ctx.run_ui(input, |ui| {
+            for event in ui.input(|i| i.events.clone()) {
+                prompt.handle(&event, &Keys::default());
+            }
+            prompt.controls(ui, "test", &[], focused);
+        });
+    }
+
+    /// A key going down, and the text it types.
+    fn press(key: Key, text: &str) -> Vec<Event> {
+        let modifiers = egui::Modifiers::NONE;
+        let down = Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+        let up = Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers };
+        let typed = (!text.is_empty()).then(|| Event::Text(text.into()));
+        [Some(down), typed, Some(up)].into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn escape_leaves_the_field_and_then_closes_the_search() {
+        // The window in front, and in the background.
+        for window in [true, false] {
+            two_steps(window);
+        }
+    }
+
+    fn two_steps(window: bool) {
+        let (ctx, mut prompt) = (egui::Context::default(), Prompt::default());
+        let send = |prompt: &mut Prompt, events, focused| {
+            frame(&ctx, prompt, events, focused, window);
+            frame(&ctx, prompt, Vec::new(), focused, window);
+            assert!(!prompt.focus, "asks for the keyboard frame after frame");
+        };
+        send(&mut prompt, press(Key::F, "f"), true);
+        send(&mut prompt, press(Key::A, "a"), true);
+        assert!(prompt.takes_text());
+        assert_eq!(prompt.query, "a");
+        // Another page has the keyboard for a while: nothing types here, and typing resumes after.
+        send(&mut prompt, Vec::new(), false);
+        send(&mut prompt, press(Key::B, "b"), false);
+        send(&mut prompt, Vec::new(), true);
+        send(&mut prompt, press(Key::C, "c"), true);
+        assert_eq!(prompt.query, "ac");
+        send(&mut prompt, press(Key::Escape, ""), true);
+        assert_eq!((prompt.takes_text(), prompt.idle(), prompt.query.as_str()), (false, false, "ac"));
+        send(&mut prompt, press(Key::D, "d"), true);
+        assert_eq!(prompt.query, "ac");
+        // The search key goes back into the field without typing itself.
+        send(&mut prompt, press(Key::F, "f"), true);
+        send(&mut prompt, press(Key::E, "e"), true);
+        assert_eq!(prompt.query, "ace");
+        send(&mut prompt, press(Key::Escape, ""), true);
+        send(&mut prompt, press(Key::Escape, ""), true);
+        assert!(prompt.idle() && prompt.query.is_empty());
+        // With nothing typed, one Escape closes the search.
+        send(&mut prompt, press(Key::F, "f"), true);
+        send(&mut prompt, press(Key::Escape, ""), true);
+        assert!(prompt.idle());
+        // The sort key closes a search that was left and opens the sort list; pressed again, it closes the list.
+        send(&mut prompt, press(Key::F, "f"), true);
+        send(&mut prompt, press(Key::A, "a"), true);
+        send(&mut prompt, press(Key::Escape, ""), true);
+        send(&mut prompt, press(Key::S, "s"), true);
+        assert!(prompt.mode == Mode::Sort && prompt.query.is_empty());
+        send(&mut prompt, press(Key::S, "s"), true);
+        assert!(prompt.idle());
     }
 }

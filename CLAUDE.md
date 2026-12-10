@@ -37,7 +37,7 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 
 ### Layout model: view, focus, item
 - `View` (`v`): `Split` (Now playing left or top, or right or bottom by config; albums the rest) or `Single` (one page). Remembered.
-- `Focus`: which page the keys act on, **always one of the two**; Tab or the pointer moving over a panel changes it. In the
+- `Focus`: which page the keys act on, **always one of the two**; Shift+J/L or the pointer moving over a panel changes it (not while a search is typed). In the
   single view also the page shown.
 - `Prompt::item`: whether that page has a highlighted item (each page its own). **Esc** closes what is open, then drops it; a
   move key or the search brings it back. There is **one** highlight for keys and pointer, drawn as hover: the pointer moving
@@ -45,9 +45,9 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
   the albums exist.
 
 ### Keys
-Binds match egui **key events**, not typed text (`keyboard.rs`), so they work on any layout; in a text field the options
-key types and **Tab** opens the options. Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
-`up i`, `down k`, `left j`, `right l`. Fixed: arrows, Tab, Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
+Binds match egui **key events**, not typed text (`keyboard.rs`), so they work on any layout; no bind acts in a
+text field. A search takes two Esc: leave the field, then close. Modifiers must match exactly. Configurable (`[keys]` in the config, a key or a combo like `ctrl+f`): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
+`up i`, `down k`, `left j`, `right l`, `focus_left shift+j`, `focus_right shift+l`, `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `f` flip; queue `n r f` (number, random, flip;
 these **really reorder MPD's queue**). Options letters: `a q n`. In a text field (search, playlist name) only the arrow keys and
 Enter/Esc act; letters type.
@@ -75,7 +75,7 @@ pages/options: Options state machine + the pane
 ## Conventions
 - Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `cargo fmt`.
 - Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
-  Input, Kbd, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
+  Input, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
 - Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
 - Update `docs/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
@@ -100,7 +100,7 @@ pages/options: Options state machine + the pane
   `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
 - State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
 - Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
-- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); two Tabs return to the albums.
+- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); Shift+J/L pick the page.
 
 ## Decisions and gotchas learned
 - **Renderer**: eframe with **glow** (`default-features = false`, features `glow wayland x11 default_fonts clipboard accesskit`).
@@ -110,7 +110,7 @@ pages/options: Options state machine + the pane
   min size); `ui.put` moves the cursor, `ui.new_child` does not (use it for overlays); `scope_builder` reserves its rect in the
   parent. Side/top panels have 8x2 inner margins, central panels 8x8. Negative `add_space` is ignored.
 - **FastFrame**: `VirtualList::grid` has one gap for rows and columns and left-aligns cells; `Slider` track is 24 pt, bar 6 pt;
-  `Command`'s fuzzy matcher is private (we use `nucleo-matcher`); keycap text colour is the theme's muted colour.
+  `Command`'s fuzzy matcher is private (we use `nucleo-matcher`).
 - **mpd crate**: `listall` returns only paths; paths must be wrapped in `Song` (`backend/mpd.rs: at`); no `readpicture` (raw
   TCP in `binary` there); `shift` moves by position or id; `pl_push` creates a playlist.
 - **Startup**: poll MPD status *before* waiting for commands; cover thumbnails are cached on disk; `fastframe_text::detect()`

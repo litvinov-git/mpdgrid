@@ -82,7 +82,7 @@ page margin between its content and the playbar.
 - Side by side or with Now playing on top, the first row of albums lines up with the page margin like the cover does.
 
 ### Single view
-The focused page alone. Tab switches the page.
+The focused page alone. Shift+J / Shift+L switch the page.
 
 ### No song
 Only the album grid (and the playbar is absent). The grid has the focus.
@@ -91,15 +91,15 @@ Only the album grid (and the playbar is absent). The grid has the focus.
 - **A page is always focused** (Albums or Now playing): never "nothing". The keys act on it.
 - **Whether a page has a highlighted item is separate**, and each page remembers its own.
 - There is **one highlight**, shared by keys and pointer, and it looks like hover.
-- **Tab** switches the focused page (while searching it opens the options instead, section 8).
+- **Shift+J / Shift+L** focus the left / right page (top / bottom in a tall window). Tab does nothing.
 - **Pointer** (config `mouse_focus`, default true):
-  - moving over a panel focuses it; moving between panels does **not** move that panel's highlight by itself;
+  - moving over a panel focuses it (not while a search is being typed); moving between panels does **not** move that panel's highlight by itself;
   - moving over an item highlights it;
   - a pointer resting still does not steal the highlight from the keys (also when the list scrolls under it).
   - With `mouse_focus = false` the pointer changes nothing; clicks still work.
-- **Esc** first closes what is open (search, sort, options, keybinds), then drops the highlight.
-- A move key or opening the search brings the highlight back. In Now playing it comes back **on the playing song**. An
-  Enter that only brought the highlight back does not play.
+- **Esc** first closes what is open (sort, options, keybinds; a search in two steps, section 8), then drops the highlight.
+- A move key or opening the search brings the highlight back. In Now playing it comes back **on the playing song**, and
+  that first press does not move it. An Enter that only brought the highlight back does not play.
 - At start the albums have the focus and their first cover is highlighted.
 
 ## 5. Album grid
@@ -181,23 +181,27 @@ At the bottom of the whole window, in every view, whenever there is a current so
 - **Fuzzy**; best match first and highlighted. The grid and the queue are **filtered**, not just jumped through.
   - Albums match "artist title year". Songs match "title artist album" and keep their queue numbers.
 - Typing resets the highlight to the best match and **scrolls to the top**.
-- Arrows move among matches. Letters type (including the move letters), Space types a space.
-- **Enter** plays the highlighted match and closes the search. **Esc** closes and clears it.
-- **Tab** opens the options for the highlighted match and closes the search, as Enter does. The options key itself
-  types its character here.
+- While typing, the arrows move among matches. Letters type (including the move letters), Space types a space.
+- **Enter** or a click plays the match and closes the search.
+- **Esc** first leaves the field (the search and its matches stay, and the keys act again: move, options, next song, ...);
+  a second Esc closes and clears it. With nothing typed, one Esc closes it. A click elsewhere leaves the field too; the search key goes back into it, and the
+  sort key closes the search and opens the sort list.
+- While typing, the pointer does not move the focus. A page that loses it all the same (a click on the playbar) takes the
+  keyboard back when it gets the focus again.
 
 ## 9. Key guide (shared by sort and options)
-- One centred line: `[K] Name   [K] Name ...`. **No heading.**
-- Keycap: FastFrame `Kbd`, **capital letter**, bold, clearly outlined. 6 pt to its name (they read as one), 20 pt between
-  entries. Line height 28 pt. Name size 14 pt, the same as the search field; names are capitalized.
-- The **current choice is underlined** (not coloured or filled).
-- Too narrow for one line: entries are **split evenly** over as few lines as fit, as a centred grid whose keycaps align in
+- One centred line of names, **no keycaps**: the key is the name's **first letter, underlined**. **No heading.**
+- A key that is not the first letter (a playlist's digit) is written before the name, underlined: `1 Road`.
+- Name size 14 pt, the same as the search field; names are capitalized. 20 pt between entries. Line height 28 pt.
+- In a **choice** (the sorts) the current one is **underlined as a whole**, at full brightness; the others are dimmed (muted)
+  with only the first letter underlined. The options' actions are not a choice: none is dimmed.
+- Too narrow for one line: entries are **split evenly** over as few lines as fit, as a centred grid whose entries align in
   columns. Never "as many as fit, then the remainder".
 - Entries are clickable, with a pointer cursor. **A click does exactly what the key does.**
 
 ## 10. Sort (`s`)
 - A key guide above the list, in the same place as the search field. The list takes **letters only** (no arrows, no
-  highlight shown). Choosing closes it and goes back to the top; Esc closes.
+  highlight shown). Choosing closes it and goes back to the top; Esc or the sort key closes.
 
 | Page | Entries |
 | --- | --- |
@@ -237,7 +241,7 @@ An action done closes the pane.
 
 ## 12. Keybinds (`?`)
 - A pane in Now playing's place, designed like the options list: rows in the same text size, **the action on the left, its
-  keycap at the right**. No title, no cover.
+  key at the right**, as muted text. No title, no cover.
 - Shows the configured letters. `?` or Esc closes; other keys do nothing meanwhile.
 
 ## 13. Keys
@@ -246,17 +250,25 @@ An action done closes the pane.
 | `f` / `s` / `;` | search / sort / options | yes |
 | `?` / `v` | keybinds / view | yes |
 | `i` `k` `j` `l` | up, down, left, right | yes |
-| arrows | the same | no |
+| Shift+J / Shift+L | focus the left / right page | yes |
+| `n` / `p` | next / previous song | yes |
+| Up / Down | move | no |
+| Left / Right | seek 5 s back / forward (while typing a search: move) | no |
 | Enter | play the highlighted | no |
-| Space | play / pause (not while typing) | no |
-| Tab | switch the focused page; options while searching | no |
+| Space | play / pause (not while typing; holding it toggles once) | no |
 | Esc | close, then drop the highlight | no |
 | Ctrl + / - | zoom | no |
 
 Letters inside the sort list and the options are fixed.
 
+**Modifiers count**: a press with Ctrl, Alt or Shift that no bind asks for does nothing. Configurable keys may be combos
+(`ctrl+f`).
+
 Keys work on **any keyboard layout**: a Latin layout uses its own letters, any other the US positions. Text fields type
 in the layout's alphabet.
+
+Space, next, previous and seek work with the options or the keybinds open too, unless a name is being typed or the
+options use that letter (`n` is New in their first step).
 
 ## 14. Settings that change the interface
 | Config key | Default | Effect |

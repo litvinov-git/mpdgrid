@@ -77,7 +77,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     // The search field and the sort list are there only while open, above the grid.
     let sorts = Sort::ALL.iter().map(|s| entry(&s.key().to_string(), s.label(), *s == st.sort));
     let entries: Vec<_> = sorts.chain([entry(&FLIP.to_string(), "flip", st.reverse)]).collect();
-    if let Some(letter) = st.prompt.controls(ui, "albums", &entries) {
+    if let Some(letter) = st.prompt.controls(ui, "albums", &entries, focused) {
         st.sort(letter);
     }
     let list: Vec<&Album> = match st.prompt.matches(albums.iter().map(|a| a.search.as_str())) {
@@ -106,7 +106,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     {
         backend.send(Cmd::PlayAlbum(album.files.clone()));
         st.played = true;
-        if st.prompt.close_if_searching() {
+        if st.prompt.close_after_play() {
             return;
         }
     }
@@ -124,6 +124,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
         if cover.clicked() {
             backend.send(Cmd::PlayAlbum(list[i].files.clone()));
             st.played = true;
+            st.prompt.close_after_play();
         }
     });
 }

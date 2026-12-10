@@ -8,7 +8,6 @@ It implements `eframe::App`.
 | --- | --- |
 | `view` | `View::Split` (both pages) or `View::Single` (one page). Saved in `state.toml`. |
 | `focus` | The page the keys act on, always one of the two; in the single view also the page shown. Whether it has a highlighted item is the page's own (`Prompt::item`). |
-| `tab` | Tab presses counted by `raw_input_hook` since the last frame. |
 | `albums`, `np` | The two pages' state (`albums::State`, `now_playing::State`). |
 | `options`, `help` | The pane open in Now playing's place, if any: the options, or the keybinds. |
 | `keys`, `mouse_focus`, `sides`, `now_playing_scale` | From the config. |
@@ -17,8 +16,8 @@ It implements `eframe::App`.
 ## One frame (`ui`)
 1. `scrolling.apply` (FastFrame's wheel/touchpad tuning) and `remember_zoom` (saves Ctrl +/- unless the config sets a scale).
 2. Snapshot of the player (`Backend::shared`): albums, queue, status, error, stored playlists. Build the `Env`.
-3. `tab`: Tab toggles the focused page, or, while searching, opens the options. Without a song
-   there is only the album grid, so the focus is Albums.
+3. Without a song there is only the album grid, so the focus is Albums.
+   (`focus_side` does the same for the left and right binds; `seek` is what the left and right arrows do.)
 4. `input`: every key event goes to `on_event`; then the keys we own are removed from egui's input (arrows,
    and every typed key while a pane is open) so widgets behind them do not react.
 5. The playbar (bottom panel, no margin, no separator: its progress line is its top edge).
@@ -41,4 +40,6 @@ In this order, first match wins:
 - Otherwise one thing fills the window: the pane, Now playing (single view) or the albums.
 
 ## Gotchas
-- `raw_input_hook` takes Tab before egui turns it into keyboard-focus navigation.
+- `raw_input_hook` drops Tab, which egui would turn into keyboard-focus navigation between widgets.
+- `playback` (next, previous, seek, Space) also works with a pane open, except for the letters `Options::takes`.
+- `focus_under_pointer` does nothing while a search is being typed.

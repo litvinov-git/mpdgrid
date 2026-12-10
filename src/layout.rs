@@ -18,6 +18,11 @@ pub struct Sides {
     pub bottom: bool,
 }
 
+/// Whether Now playing is the left page of a wide window (the top one of a tall one).
+pub fn now_playing_first(wide: bool, sides: Sides) -> bool {
+    !if wide { sides.right } else { sides.bottom }
+}
+
 /// The frame of a page. With the playbar below, a page runs right down to its progress line.
 pub fn page(style: &Style, playbar: bool) -> Frame {
     let bottom = if playbar { 0 } else { MARGIN };

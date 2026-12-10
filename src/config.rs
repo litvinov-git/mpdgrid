@@ -1,6 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use crate::keyboard;
+use crate::keyboard::Bind;
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -9,30 +9,36 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
-/// Single-character keybinds, matched by key (`keyboard.rs`). The arrow keys, Tab, Enter and Escape always work as well.
+/// The keybinds: a key, alone or with modifiers (`keyboard.rs`). Enter, Escape, Space and the arrows are fixed.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {
     /// Opens the search field on the album grid.
-    pub search: String,
+    pub search: Bind,
     /// Opens the sort list on the album grid.
-    pub sort: String,
+    pub sort: Bind,
     /// Shows the list of keybinds.
-    pub help: String,
+    pub help: Bind,
     /// Switches between the split view and one page at a time.
-    pub view: String,
+    pub view: Bind,
     /// Opens the options (add to a playlist, queue, new playlist) of the highlighted item.
-    pub options: String,
+    pub options: Bind,
     /// Move up, down, left and right, like the arrow keys.
-    pub up: String,
-    pub down: String,
-    pub left: String,
-    pub right: String,
+    pub up: Bind,
+    pub down: Bind,
+    pub left: Bind,
+    pub right: Bind,
+    /// Focus the page on the left or right (top or bottom in a tall window).
+    pub focus_left: Bind,
+    pub focus_right: Bind,
+    /// Play the next or the previous song.
+    pub next: Bind,
+    pub previous: Bind,
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        let key = |k: &str| k.to_string();
+        let key = |k: &str| k.parse().expect("a default key");
         Self {
             search: key("f"),
             sort: key("s"),
@@ -43,12 +49,38 @@ impl Default for Keys {
             down: key("k"),
             left: key("j"),
             right: key("l"),
+            focus_left: key("shift+j"),
+            focus_right: key("shift+l"),
+            next: key("n"),
+            previous: key("p"),
         }
     }
 }
 
+/// Keys and combos that already mean something: the fixed keys, egui's zoom, and the clipboard (which never arrives
+/// as a key press).
+const TAKEN: [&str; 17] = [
+    "enter",
+    "escape",
+    "tab",
+    "space",
+    "up",
+    "down",
+    "left",
+    "right",
+    "ctrl+c",
+    "ctrl+x",
+    "ctrl+v",
+    "ctrl++",
+    "ctrl+=",
+    "ctrl+-",
+    "ctrl+0",
+    "ctrl+plus",
+    "ctrl+minus",
+];
+
 impl Keys {
-    /// Every key must be one character that a key types, and no two may be the same.
+    /// No two binds may be the same, and none may be a key that is taken.
     fn check(&self) -> Result<(), String> {
         let all = [
             ("search", &self.search),
@@ -60,16 +92,16 @@ impl Keys {
             ("down", &self.down),
             ("left", &self.left),
             ("right", &self.right),
+            ("focus_left", &self.focus_left),
+            ("focus_right", &self.focus_right),
+            ("next", &self.next),
+            ("previous", &self.previous),
         ];
-        for (name, key) in all {
-            if key.chars().count() != 1 || key.chars().any(char::is_control) {
-                return Err(format!("keys.{name} must be a single character, not {key:?}"));
-            }
-            if keyboard::key(key).is_none() {
-                return Err(format!("keys.{name} must be a Latin letter, a digit or punctuation, not {key:?}"));
-            }
-        }
+        let taken: Vec<Bind> = TAKEN.iter().filter_map(|t| t.parse().ok()).collect();
         for (i, (a, ka)) in all.iter().enumerate() {
+            if taken.contains(ka) {
+                return Err(format!("keys.{a}: {} is already in use", ka.label()));
+            }
             if let Some((b, _)) = all[i + 1..].iter().find(|(_, kb)| kb == ka) {
                 return Err(format!("keys.{a} and keys.{b} must be different"));
             }
@@ -132,7 +164,7 @@ mpd_addr = \"127.0.0.1:6600\"
 # Size of the Now playing text and spacing relative to the albums page.
 now_playing_scale = 1.0
 
-# Single characters. The arrow keys, Tab, Enter and Escape always work as well.
+# A key (\"f\", \";\", \"F1\"), alone or with ctrl, alt or shift (\"ctrl+f\"). Fixed: Enter, Escape, Space, the arrows (left and right seek).
 [keys]
 search = \"f\"  # filter the albums
 sort = \"s\"    # choose the order of the albums
@@ -143,6 +175,10 @@ up = \"i\"      # move, like the arrow keys
 down = \"k\"
 left = \"j\"
 right = \"l\"
+focus_left = \"shift+j\"  # the page on the left (top in a tall window)
+focus_right = \"shift+l\" # the page on the right (bottom)
+next = \"n\"
+previous = \"p\"
 ";
 
 impl Config {
@@ -188,23 +224,20 @@ mod tests {
     fn default_file_is_valid() {
         let cfg: Config = toml::from_str(DEFAULT_FILE).unwrap();
         assert!(cfg.keys.check().is_ok());
-        assert_eq!((cfg.keys.search.as_str(), cfg.keys.help.as_str()), ("f", "?"));
+        assert_eq!((cfg.keys.search.label(), cfg.keys.help.label()), ("F".into(), "?".into()));
     }
 
     #[test]
-    fn keys_must_be_single_distinct_characters() {
-        let with = |f: fn(&mut Keys)| {
-            let mut keys = Keys::default();
-            f(&mut keys);
-            keys.check()
+    fn keys_must_be_distinct_and_free() {
+        let with = |keys: &str| {
+            toml::from_str::<Config>(&format!("[keys]\n{keys}"))
+                .map_err(drop)
+                .and_then(|c| c.keys.check().map_err(drop))
         };
-        assert!(Keys::default().check().is_ok());
-        assert!(with(|k| k.search = "ff".into()).is_err());
-        assert!(with(|k| k.search = String::new()).is_err());
-        assert!(with(|k| k.search = "ф".into()).is_err());
-        assert!(with(|k| k.sort = "f".into()).is_err());
-        assert!(with(|k| k.up = "v".into()).is_err());
-        assert!(with(|k| k.search = "/".into()).is_ok());
+        assert!(with("search = \"ctrl+f\"\nsort = \"f\"").is_ok());
+        for bad in ["search = \"ff\"", "sort = \"f\"", "up = \"v\"", "view = \"space\"", "view = \"ctrl+v\""] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

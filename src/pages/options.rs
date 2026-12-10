@@ -6,7 +6,7 @@ use super::{Env, cover_page, fmt_time, heading, list_size, text_size};
 use crate::{
     backend::Backend,
     covers::{Cover, Covers},
-    keyboard,
+    keyboard::{self, Bind},
     library::{self, Album},
     player::{Cmd, Track},
 };
@@ -97,10 +97,20 @@ impl Options {
         self.stage != Stage::Name
     }
 
+    /// Whether `event` types a letter or digit this step has a use for.
+    pub fn takes(&self, event: &Event) -> bool {
+        let Some(c) = keyboard::typed(event) else { return false };
+        match self.stage {
+            Stage::Menu => MENU.iter().any(|(key, _)| key.starts_with(c)),
+            Stage::Playlists => c.is_ascii_digit(),
+            Stage::Name => true,
+        }
+    }
+
     /// One key event: a letter picks an option, Escape (or the options key) steps back or closes.
-    pub fn handle(&mut self, event: &Event, close: &str, playlists: &[String]) -> Step {
-        let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
-        let back = pressed(Key::Escape) || keyboard::bound(event, close);
+    pub fn handle(&mut self, event: &Event, close: &Bind, playlists: &[String]) -> Step {
+        let pressed = |k: Key| keyboard::plain(event, k);
+        let back = pressed(Key::Escape) || close.pressed(event);
         match self.stage {
             Stage::Menu if back => Step::Close,
             Stage::Playlists if back => {
@@ -157,7 +167,7 @@ fn actions(ui: &mut Ui, options: &mut Options, playlists: &[String]) -> Option<A
             return None;
         }
     };
-    let clicked = guide(ui, &entries)?;
+    let clicked = guide(ui, &entries, false)?;
     match options.pick(&entries[clicked].0, playlists) {
         Step::Do(action) => Some(action),
         _ => None,

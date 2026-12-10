@@ -2,18 +2,17 @@
 //! rows of a list (the queue, an item's details, the keybinds) and the inline text field (search, a new playlist).
 
 use super::paint_text;
-use egui::{Align, Color32, Id, Layout, Rect, Response, RichText, Sense, Ui, UiBuilder, vec2};
-use fastframe_ui::{Input, Kbd, VirtualList, input_styles};
+use egui::{
+    Align, Color32, FontId, Id, Layout, Rect, Response, RichText, Sense, Stroke, TextFormat, Ui, UiBuilder,
+    text::LayoutJob, vec2,
+};
+use fastframe_ui::{Input, VirtualList, input_styles};
 
-/// An entry of a key guide: the key that picks it, its name, and whether it is the current choice (underlined).
+/// An entry of a key guide: the key that picks it, its name, and whether it is the current choice.
 pub type Entry = (String, String, bool);
 
 /// The height of a guide's line, in points.
 const LINE_H: f32 = 28.0;
-/// The width of a keycap around one character (FastFrame's keycaps are never narrower than this), in points.
-const KEYCAP_W: f32 = 22.0;
-/// The space between a keycap and its name: closer than the entries are to each other, so they read as one.
-const KEY_GAP: f32 = 6.0;
 /// The space between a guide's entries, in points.
 const GAP: f32 = 20.0;
 /// The size of a guide's names: that of FastFrame's inputs, so a guide reads like the search field.
@@ -33,19 +32,34 @@ pub fn capitalized(label: &str) -> String {
     label
 }
 
-/// The width of a guide's entry: its keycap, the space after it, and its name.
-fn entry_width(ui: &Ui, name: &str) -> f32 {
-    let font = egui::FontId::proportional(GUIDE_TEXT);
-    let name = ui.painter().layout_no_wrap(name.to_string(), font, Color32::WHITE);
-    KEYCAP_W + KEY_GAP + name.size().x + 2.0
+/// A guide's entry as text, with its key underlined in place: the first letter of the name. A key that is not that
+/// letter (a playlist's digit) is written before the name. The `current` choice is underlined as a whole.
+fn hint(key: &str, name: &str, current: bool, color: Color32) -> LayoutJob {
+    let first = name.chars().next().filter(|c| key.eq_ignore_ascii_case(&c.to_string()));
+    let (mark, rest) = match first {
+        Some(c) => (name[..c.len_utf8()].to_string(), name[c.len_utf8()..].to_string()),
+        None => (key.to_string(), format!(" {name}")),
+    };
+    let plain = TextFormat { font_id: FontId::proportional(GUIDE_TEXT), color, ..Default::default() };
+    let underlined = TextFormat { underline: Stroke::new(1.0, color), ..plain.clone() };
+    let mut job = LayoutJob::default();
+    job.append(&mark, 0.0, underlined.clone());
+    job.append(&rest, 0.0, if current { underlined } else { plain });
+    job
 }
 
-/// A key guide: the entries on a centred line, wrapping where the width ends. Returns the entry that was clicked.
-pub fn guide(ui: &mut Ui, entries: &[Entry]) -> Option<usize> {
+/// A key guide: the entries on a centred line, wrapping where the width ends. In a `choice` (the sorts) all but the
+/// current entries are dimmed. Returns the entry that was clicked.
+pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
     let avail = ui.available_width();
-    let widths: Vec<f32> = entries.iter().map(|e| entry_width(ui, &e.1)).collect();
+    let (full, dim) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
+    let jobs: Vec<_> = entries
+        .iter()
+        .map(|(key, name, current)| hint(key, name, *current, if choice && !current { dim } else { full }))
+        .collect();
+    let widths: Vec<f32> = jobs.iter().map(|job| ui.painter().layout_job(job.clone()).size().x + 2.0).collect();
     // As few lines as the entries fit on, shared evenly. Wrapped lines make a grid, centred as one block, so that the
-    // keycaps line up: each column is as wide as its widest entry.
+    // entries line up: each column is as wide as its widest entry.
     let count = entries.len();
     let columns = |lines: usize| -> Vec<f32> {
         let per_line = count.div_ceil(lines.max(1));
@@ -59,18 +73,11 @@ pub fn guide(ui: &mut Ui, entries: &[Entry]) -> Option<usize> {
         let (row, _) = ui.allocate_exact_size(vec2(avail, LINE_H), Sense::hover());
         let mut x = row.center().x - total(&columns) / 2.0;
         for (n, column) in (first..count).zip(&columns) {
-            let (key, name, current) = &entries[n];
             let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(*column, LINE_H));
             x += column + GAP;
             let layout = Layout::left_to_right(Align::Center);
             let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
-            child.spacing_mut().item_spacing.x = KEY_GAP;
-            child.add(Kbd::new(key.to_uppercase()));
-            let mut text = RichText::new(name).size(GUIDE_TEXT);
-            if *current {
-                text = text.underline();
-            }
-            let label = child.add(egui::Label::new(text).truncate().sense(Sense::click()));
+            let label = child.add(egui::Label::new(jobs[n].clone()).truncate().sense(Sense::click()));
             if label.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 chosen = Some(n);
             }
@@ -110,17 +117,18 @@ pub fn row(
     (response, inner.with_min_x(trail_left))
 }
 
-/// A list of pairs in the queue's rows. Details are a muted name and its value; with `keycaps`, a pair is a key and what
-/// it does, shown the other way round: the action, then the keycap at the right. Rows without a value are left out.
-pub fn list(ui: &mut Ui, pairs: &[(String, String)], size: f32, keycaps: bool) {
+/// A list of pairs in the queue's rows. Details are a muted name and its value; with `keys`, a pair is a key and what
+/// it does, shown the other way round: the action, then the key, muted, at the right. Rows without a value are left out.
+pub fn list(ui: &mut Ui, pairs: &[(String, String)], size: f32, keys: bool) {
     let pairs: Vec<_> = pairs.iter().filter(|(_, v)| !v.is_empty()).collect();
     rows(pairs.len(), size).show(ui, |ui, i| {
         let (first, second) = pairs[i];
         let color = soft(ui);
-        if keycaps {
+        if keys {
             let (_, trail) = row(ui, size, ("", 0.0), (second, color), size * 6.0, None);
             let layout = Layout::right_to_left(Align::Center);
-            ui.new_child(UiBuilder::new().max_rect(trail).layout(layout)).add(Kbd::new(first.as_str()));
+            let key = RichText::new(first).size(size).color(ui.visuals().weak_text_color());
+            ui.new_child(UiBuilder::new().max_rect(trail).layout(layout)).label(key);
         } else {
             row(ui, size, (first, size * 8.0), (second, color), 0.0, None);
         }

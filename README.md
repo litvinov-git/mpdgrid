@@ -30,24 +30,26 @@ cargo run --release
 
 On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`.
 
-The window shows Now playing and the albums side by side (stacked in a tall window); `now_playing_right` and `now_playing_bottom` in the config swap which side is which. One of them has the focus (move the pointer over the other, or press `Tab`), and the keys act on it.
+The window shows Now playing and the albums side by side (stacked in a tall window); `now_playing_right` and `now_playing_bottom` in the config swap which side is which. One of them has the focus (move the pointer over the other, or press `Shift` + `J` / `L`), and the keys act on it.
 
 ### Keys
 | Key | What it does |
 | --- | --- |
-| `Tab` | Move the focus between Now playing and the albums (clicking the bar at the bottom does too). While searching: options for the highlighted match. |
+| `Shift` + `J` / `L` | Focus the left / right page (top / bottom in a tall window). Clicking the bar at the bottom switches too. |
+| `n` / `p` | Next / previous song. |
+| Left / Right arrow | Seek 5 seconds back / forward. |
 | `v` | Switch between the side-by-side view and one page at a time. The choice is remembered. |
-| `i` `k` `j` `l`, or the arrows | Move the highlight (up, down, left, right). |
+| `i` `k` `j` `l` | Move the highlight (up, down, left, right); the up and down arrows move too. |
 | `Enter` | Play the highlighted album or song. |
 | `Space` | Play or pause. |
-| `f` | Search the focused page, the albums or the songs of the queue: a field opens and the list is fuzzy-filtered as you type. `Enter` plays the best match (or the one you moved to with the arrows), `Esc` closes it. |
+| `f` | Search the focused page, the albums or the songs of the queue: a field opens and the list is fuzzy-filtered as you type. `Enter` plays the best match (or the one you moved to with the arrows). `Esc` leaves the field, a second `Esc` closes the search, and `s` then goes straight to sorting. |
 | `s` | Sort the focused page by a single letter. Albums: `A` artist, `T` title, `Y` year, `N` new, `R` random, `F` flips the order. The queue: `N` number (the album's order), `R` random, `F` flip. Sorting the queue reorders MPD's queue; the song that is playing keeps playing. |
 | `;` | Options for the highlighted album or song (see below). |
 | `?` | List the keybinds. |
 | `Esc` | Close what is open, then clear the highlight. |
 | `Ctrl` `+` / `-` | Zoom. The scale is remembered unless the config sets `ui_scale`. |
 
-The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config.
+The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config, to single keys or combos such as `ctrl+f` or `alt+shift+s`. A key pressed with a modifier that no bind asks for does nothing.
 
 The keys work on any keyboard layout: a Latin layout uses its own letters, others (Russian, Greek, ...) the US positions.
 

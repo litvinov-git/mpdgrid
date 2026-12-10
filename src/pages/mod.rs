@@ -25,6 +25,8 @@ pub struct Env<'a> {
     pub playlists: &'a [String],
     /// The queue position of the song that is playing.
     pub playing: Option<usize>,
+    /// How far into that song playback is.
+    pub elapsed: std::time::Duration,
     /// The pointer moved or clicked this frame and may take the focus (config: `mouse_focus`).
     pub pointed: bool,
     /// Now playing's text and spacing relative to the albums page (config: `now_playing_scale`).

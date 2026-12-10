@@ -11,10 +11,10 @@ highlights the item it moves over; false leaves focus to the keys, clicks still 
 `now_playing_bottom` (default false: the split view puts Now playing on the left / top), and `keys`.
 
 ## `Keys`
-Single characters: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `up`/`down`/`left`/`right`
-(`i`/`k`/`j`/`l`). `check` rejects anything that is not exactly one character, a character egui has no key for (`keyboard.md`)
-and any two keys that are equal. The
-arrows, Tab, Enter, Esc, Space and the letters inside the sort list and the options are fixed.
+A key alone or with modifiers: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `up`/`down`/`left`/`right`
+(`i`/`k`/`j`/`l`), `focus_left`/`focus_right` (`shift+j`/`shift+l`), `next`/`previous` (`n`/`p`). Each is parsed into a
+`keyboard::Bind` (`keyboard.md`). `check` rejects two equal binds and the keys already in use (`TAKEN`: the fixed keys,
+Ctrl zoom, Ctrl+C/X/V). The arrows (left and right seek), Enter, Esc, Space and the letters inside the sort list and the options are fixed.
 
 ## Behaviour
 - Unknown keys are ignored, so old configs (with the removed `layouts` list) still load.
