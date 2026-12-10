@@ -22,7 +22,7 @@ const MIN_COVER: f32 = 180.0;
 const TEXT_H: f32 = 48.0;
 
 /// Width left unused when sizing the covers (see `show`).
-const SPARE: f32 = 2.0;
+pub const SPARE: f32 = 2.0;
 
 /// The letter in the sort list that flips (reverses) the current order.
 const FLIP: &str = "f";

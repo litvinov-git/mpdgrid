@@ -14,6 +14,9 @@ use crate::{
 };
 use egui::{Event, Key};
 
+/// The space around the pages and between the two of them, in points.
+const MARGIN: i8 = 15;
+
 /// The application: the player connection, the two pages, the options pane and everything the keys and the layout
 /// depend on (the focus, the view, the keybinds).
 pub struct App {
@@ -320,8 +323,8 @@ impl App {
         let mut chosen = None;
         // With the playbar below, the pages run right down to its progress line.
         let page = |style: &egui::Style| {
-            egui::Frame::central_panel(style)
-                .inner_margin(egui::Margin { bottom: if current.is_some() { 0 } else { 8 }, ..egui::Margin::same(8) })
+            let bottom = if current.is_some() { 0 } else { MARGIN };
+            egui::Frame::central_panel(style).inner_margin(egui::Margin { bottom, ..egui::Margin::same(MARGIN) })
         };
         match (self.view, current) {
             (View::Split, Some(song)) => {
@@ -329,10 +332,20 @@ impl App {
                 let panel = if avail.x > avail.y {
                     egui::Panel::left("now_playing").exact_size(avail.x / 2.0)
                 } else {
-                    egui::Panel::top("now_playing").exact_size(avail.y / 2.0)
+                    // On top it takes half the height, but is no taller than its cover (half the width inside the
+                    // margins), so the space under the cover is the same as above it. A narrow one keeps the half.
+                    let margin = f32::from(MARGIN);
+                    let (half, width) = (avail.y / 2.0, avail.x - 2.0 * margin);
+                    let side_by_side = width > half - margin;
+                    let height = if side_by_side { half.min(width / 2.0 + margin) } else { half };
+                    egui::Panel::top("now_playing").exact_size(height)
                 };
-                // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
-                let frame = page(ui.style());
+                // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers. Side
+                // by side, the grid's margin alone parts the two, so that gap is no wider than the others.
+                let mut frame = page(ui.style());
+                if avail.x > avail.y {
+                    frame.inner_margin.right = 0;
+                }
                 let left = panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
                     if pane_open {
                         chosen = pane(ui, &mut self.options, &mut self.covers);
@@ -340,8 +353,11 @@ impl App {
                         now_playing(ui, &mut self.np, &mut self.covers, song);
                     }
                 });
+                // The grid leaves a little width unused (`albums::SPARE`): take it out of its right margin.
+                let mut frame = page(ui.style());
+                frame.inner_margin.right -= albums::SPARE as i8;
                 let rest = egui::CentralPanel::default()
-                    .frame(page(ui.style()))
+                    .frame(frame)
                     .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
                 // The pointer picks the panel, only when it moves (or Tab would be undone).
                 let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|_| env.pointed);

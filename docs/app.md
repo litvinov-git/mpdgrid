@@ -42,7 +42,8 @@ In this order, first match wins:
 7. Anything else goes to the focused page (`page_handle`): `f`, `s`, Esc inside a prompt, sort letters.
 
 ## Layout (`pages`)
-- Split view with a song: Now playing in a left panel (a top panel in a tall window), half the size; the albums in the
+- Split view with a song: Now playing in a left panel (a top panel in a tall window), half the size (on top, no taller
+  than its cover); the albums in the
   central panel. The options pane replaces Now playing's content. With `mouse_focus`, moving or clicking the pointer focuses the panel
   and highlights the item under it (`Prompt::point`).
 - Options open in the single view: the options pane fills the window.
