@@ -1,17 +1,17 @@
 # `src/backend.rs`
 
-The connection to MPD, on a worker thread. It takes `Cmd`s and publishes to `Player` on the Qt thread; the UI never blocks
+The connection to MPD, on a worker thread. It takes `Cmd`s and publishes to `App` on the UI thread; the UI never blocks
 on the network.
 
 ## Types
 - `Cmd`: `PlayAlbum(files)` (clears the queue, adds the files, plays), `PlayPos(pos)`, `Toggle`, `Next`, `Prev`,
   `Seek(secs)`, `Queue(files)` (append), `Playlist(name, files)` (add to a stored playlist; MPD makes it if it does not
   exist), `Order(ids)` (put the queue in this order of song ids; what plays keeps playing).
-- `spawn(cfg, player)` starts the thread and returns the command sender.
+- `spawn(cfg, window)` starts the thread and returns the command sender.
 
 ## The worker
 `session` connects, loads the library once (`library::load`) and the stored playlists, then loops: poll `status` (and the
-queue when its version changed), publish (`QThreadHandle::invoke_mut`), then wait up to 300 ms for a command. Polling comes
+queue when its version changed), publish what changed (`upgrade_in_event_loop`), then wait up to 300 ms for a command. Polling comes
 **before** the wait so the first status arrives immediately (the window would otherwise be empty for 300 ms). On an error the
 error is published, and it reconnects after 2 s.
 

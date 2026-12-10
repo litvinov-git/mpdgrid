@@ -1,9 +1,10 @@
-//! Background cover loading: decode + downscale off the UI thread into thumbnail files that QML shows.
-//! They are cached on disk (`~/.cache/mpdgrid/covers`), keyed by track, its mtime and size.
+//! Background cover loading: decode + downscale off the UI thread, keep the images in memory.
+//! Thumbnails are also cached on disk (`~/.cache/mpdgrid/covers`), keyed by track, its mtime and size.
 //! Source order: image file in the album directory, then art embedded in the track (via MPD `readpicture`), then MPD `albumart`.
 
-use crate::app::Player;
-use qtbridge::QThreadHandle;
+use crate::{library::Album, ui::MainWindow};
+use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -30,57 +31,82 @@ type Queue = Arc<(Mutex<Vec<Key>>, Condvar)>;
 /// MPD allows 10 connections by default, so loading is capped well below that.
 const WORKERS: usize = 4;
 
-/// The cover cache: which thumbnails are on disk, and a pool of loader threads for the rest.
+/// The cover cache the window draws from: images in memory, thumbnails on disk, and a pool of loader threads.
 pub struct Covers {
     addr: String,
     disk: PathBuf,
-    /// `None` while loading, and for good if it failed.
-    cache: HashMap<Key, Option<PathBuf>>,
+    library: Arc<Vec<Album>>,
+    /// Empty while loading, and for good if it failed.
+    cache: HashMap<Key, Image>,
     queue: Queue,
-    player: Arc<QThreadHandle<Player>>,
+    ui: slint::Weak<MainWindow>,
     started: bool,
+}
+
+thread_local! {
+    /// On the UI thread, apart from the app: the window asks for covers while the app is busy changing it.
+    static COVERS: RefCell<Option<Covers>> = const { RefCell::new(None) };
+}
+
+/// Puts the cache on the UI thread.
+pub fn install(covers: Covers) {
+    COVERS.with(|c| *c.borrow_mut() = Some(covers));
+}
+
+/// Runs `f` on the cache. Must be called on the UI thread.
+pub fn with<R>(f: impl FnOnce(&mut Covers) -> R) -> Option<R> {
+    COVERS.with(|c| c.borrow_mut().as_mut().map(f))
 }
 
 impl Covers {
     /// Makes an empty cache; `addr` is MPD's address, for covers that are embedded in the music files.
-    pub fn new(addr: String, player: Arc<QThreadHandle<Player>>) -> Self {
+    pub fn new(addr: String, ui: slint::Weak<MainWindow>) -> Self {
         let disk = crate::config::cache_dir().join("covers");
-        Self { addr, disk, cache: HashMap::new(), queue: Default::default(), player, started: false }
+        let (library, cache, queue) = Default::default();
+        Self { addr, disk, library, cache, queue, ui, started: false }
     }
 
-    /// Returns the thumbnail file if it exists; otherwise queues it for loading and returns None.
-    /// `size` is the max edge in pixels.
-    pub fn get(&mut self, cover: &Cover, size: u32) -> Option<PathBuf> {
-        let key = (cover.clone(), size);
-        if let Some(file) = self.cache.get(&key) {
-            return file.clone();
+    pub fn set_library(&mut self, library: Arc<Vec<Album>>) {
+        self.library = library;
+    }
+
+    /// The cover of an album folder or song file, `size` pixels at most. A thumbnail already on disk is read at once,
+    /// so a search never shows empty squares; making one is left to the workers, and until then the image is empty.
+    pub fn get(&mut self, path: &str, size: u32) -> Image {
+        if path.is_empty() {
+            return Image::default();
         }
-        let file = self.disk.join(format!("{:016x}.jpg", cache_key(cover, size)));
-        let found = file.exists().then(|| file.clone());
-        self.cache.insert(key.clone(), found.clone());
-        if found.is_none() {
-            if !self.started {
-                self.started = true;
-                for _ in 0..WORKERS {
-                    let (q, player, addr, disk) =
-                        (self.queue.clone(), self.player.clone(), self.addr.clone(), self.disk.clone());
-                    std::thread::spawn(move || worker(q, player, addr, disk));
-                }
+        let dir = Path::new(path).parent().and_then(|p| p.to_str()).unwrap_or_default();
+        let album = self.library.iter().find(|a| a.dir == path).or_else(|| self.library.iter().find(|a| a.dir == dir));
+        let cover = match album {
+            Some(a) => a.cover.clone(),
+            None => Cover { file: None, track: path.to_string(), stamp: String::new() },
+        };
+        let key = (cover, size);
+        if let Some(image) = self.cache.get(&key) {
+            return image.clone();
+        }
+        if let Ok(thumb) = image::open(thumbnail(&self.disk, &key.0, size)) {
+            let image = Image::from_rgb8(pixels(&thumb));
+            self.cache.insert(key, image.clone());
+            return image;
+        }
+        self.cache.insert(key.clone(), Image::default());
+        if !self.started {
+            self.started = true;
+            for _ in 0..WORKERS {
+                let (q, ui, addr, disk) = (self.queue.clone(), self.ui.clone(), self.addr.clone(), self.disk.clone());
+                std::thread::spawn(move || worker(q, ui, addr, disk));
             }
-            self.queue.0.lock().unwrap().push(key);
-            self.queue.1.notify_one();
         }
-        found
-    }
-
-    /// A worker finished a cover.
-    fn done(&mut self, key: Key, file: Option<PathBuf>) {
-        self.cache.insert(key, file);
+        self.queue.0.lock().unwrap().push(key);
+        self.queue.1.notify_one();
+        Image::default()
     }
 }
 
 /// Takes the most recently requested cover first, so what scrolls into view loads first.
-fn worker(queue: Queue, player: Arc<QThreadHandle<Player>>, addr: String, disk: PathBuf) {
+fn worker(queue: Queue, ui: slint::Weak<MainWindow>, addr: String, disk: PathBuf) {
     let (jobs, wake) = &*queue;
     loop {
         let key = {
@@ -92,18 +118,25 @@ fn worker(queue: Queue, player: Arc<QThreadHandle<Player>>, addr: String, disk: 
                 jobs = wake.wait(jobs).unwrap();
             }
         };
-        let file = load(&key.0, &addr, key.1, &disk);
-        player.invoke_mut(move |p| {
-            if let Some(covers) = &mut p.covers {
-                covers.done(key, file);
-            }
-            p.cover_ready();
+        let Some(pixels) = load(&key.0, &addr, key.1, &disk) else { continue };
+        let delivered = ui.upgrade_in_event_loop(move |window| {
+            with(|c| c.cache.insert(key, Image::from_rgb8(pixels)));
+            window.set_covers_ready(window.get_covers_ready() + 1);
         });
+        if delivered.is_err() {
+            return;
+        }
     }
 }
 
-/// Makes a thumbnail from the source and writes it to the disk cache.
-fn load(cover: &Cover, addr: &str, size: u32, disk: &Path) -> Option<PathBuf> {
+/// Where the thumbnail of a cover is kept.
+fn thumbnail(disk: &Path, cover: &Cover, size: u32) -> PathBuf {
+    disk.join(format!("{:016x}.jpg", cache_key(cover, size)))
+}
+
+/// Makes a thumbnail: decodes and downscales the source, and writes it to the disk cache.
+fn load(cover: &Cover, addr: &str, size: u32, disk: &Path) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
+    let file = thumbnail(disk, cover, size);
     let bytes = cover
         .file
         .as_ref()
@@ -111,13 +144,19 @@ fn load(cover: &Cover, addr: &str, size: u32, disk: &Path) -> Option<PathBuf> {
         .or_else(|| binary(addr, "readpicture", &cover.track))
         .or_else(|| binary(addr, "albumart", &cover.track))?;
     let thumb = image::load_from_memory(&bytes).ok()?.thumbnail(size, size);
-    let file = disk.join(format!("{:016x}.jpg", cache_key(cover, size)));
     // Write-then-rename so a crash never leaves a half-written file behind.
     let tmp = file.with_extension("tmp");
-    std::fs::create_dir_all(disk).ok()?;
-    thumb.to_rgb8().save_with_format(&tmp, image::ImageFormat::Jpeg).ok()?;
-    std::fs::rename(&tmp, &file).ok()?;
-    Some(file)
+    let _ = std::fs::create_dir_all(disk);
+    if thumb.to_rgb8().save_with_format(&tmp, image::ImageFormat::Jpeg).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+    Some(pixels(&thumb))
+}
+
+/// Converts a decoded image to the pixels Slint draws.
+fn pixels(image: &image::DynamicImage) -> SharedPixelBuffer<Rgb8Pixel> {
+    let rgb = image.to_rgb8();
+    SharedPixelBuffer::clone_from_slice(rgb.as_raw(), rgb.width(), rgb.height())
 }
 
 /// Not stable across Rust versions, which only costs a one-time cache miss.

@@ -1,9 +1,12 @@
-//! MPD connection on a worker thread. It takes `Cmd`s and publishes what it reads to the `Player` on the Qt thread.
+//! MPD connection on a worker thread. It takes `Cmd`s and publishes what it reads to the `App` on the UI thread.
 
-use crate::{app::Player, config::Config, library};
-use mpd::{Client, State, Status};
-use qtbridge::QThreadHandle;
-use serde_json::json;
+use crate::{
+    app::{self, App},
+    config::Config,
+    library,
+    ui::MainWindow,
+};
+use mpd::{Client, State};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::{thread, time::Duration};
 
@@ -23,14 +26,25 @@ pub enum Cmd {
     Order(Vec<u32>),
 }
 
+/// The worker's way to the UI thread.
+type Ui = slint::Weak<MainWindow>;
+
+/// Runs `f` on the app, on the UI thread. False once the window is gone.
+fn publish(ui: &Ui, f: impl FnOnce(&mut App) + Send + 'static) -> bool {
+    ui.upgrade_in_event_loop(move |_| {
+        app::with(f);
+    })
+    .is_ok()
+}
+
 /// Starts the worker thread. It connects, and reconnects after an error. Returns the channel commands go through.
-pub fn spawn(cfg: Config, player: QThreadHandle<Player>) -> Sender<Cmd> {
+pub fn spawn(cfg: Config, ui: Ui) -> Sender<Cmd> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         // An error is retried; `Ok` means the UI is gone.
-        while let Err(e) = session(&cfg, &player, &rx) {
+        while let Err(e) = session(&cfg, &ui, &rx) {
             let message = format!("{}: {e}", cfg.mpd_addr);
-            player.invoke_mut(move |p| p.set_error(message));
+            publish(&ui, move |a| a.set_error(message));
             thread::sleep(Duration::from_secs(2));
         }
     });
@@ -38,28 +52,35 @@ pub fn spawn(cfg: Config, player: QThreadHandle<Player>) -> Sender<Cmd> {
 }
 
 /// One connection's life: load the library, then poll the status and the queue and run commands until an error.
-fn session(cfg: &Config, player: &QThreadHandle<Player>, rx: &Receiver<Cmd>) -> mpd::error::Result<()> {
+/// Only what changed is published, so an idle player causes no redraws.
+fn session(cfg: &Config, ui: &Ui, rx: &Receiver<Cmd>) -> mpd::error::Result<()> {
     let mut c = Client::connect(cfg.mpd_addr.as_str())?;
     let albums = library::load(&mut c, &cfg.music_dir)?;
-    player.invoke_mut(move |p| p.set_library(albums));
-    refresh_playlists(&mut c, player);
+    publish(ui, move |a| a.set_library(albums));
+    refresh_playlists(&mut c, ui);
     let mut version = None;
+    let mut seen = None;
     loop {
         // Poll first so the first status is there right after connecting, not 300 ms later.
         let status = c.status()?;
         if version != Some(status.queue_version) {
             version = Some(status.queue_version);
             let queue = c.queue()?;
-            player.invoke_mut(move |p| p.set_queue(queue));
+            publish(ui, move |a| a.set_queue(queue));
+            seen = None;
         }
-        publish(player, &status);
+        let now = (status.state == State::Play, status.song, status.elapsed, status.duration);
+        if seen != Some(now) {
+            seen = Some(now);
+            publish(ui, move |a| a.set_status(&status));
+        }
 
         match rx.recv_timeout(Duration::from_millis(300)) {
             Ok(cmd) => {
                 let playlist = matches!(cmd, Cmd::Playlist(..));
                 run(&mut c, cmd)?;
                 if playlist {
-                    refresh_playlists(&mut c, player);
+                    refresh_playlists(&mut c, ui);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -68,23 +89,12 @@ fn session(cfg: &Config, player: &QThreadHandle<Player>, rx: &Receiver<Cmd>) -> 
     }
 }
 
-/// Hands the UI what it needs of the status. Without a current song `playing` is -1.
-fn publish(player: &QThreadHandle<Player>, status: &Status) {
-    let status = json!({
-        "playing": status.song.map_or(-1, |p| p.pos as i64),
-        "active": status.state == State::Play,
-        "elapsed": status.elapsed.map_or(0.0, |d| d.as_secs_f64()),
-        "duration": status.duration.map_or(0.0, |d| d.as_secs_f64()),
-    });
-    player.invoke_mut(move |p| p.set_status(status));
-}
-
 /// Reads the names of the stored playlists (kept as they are if MPD does not answer).
-fn refresh_playlists(c: &mut Client, player: &QThreadHandle<Player>) {
+fn refresh_playlists(c: &mut Client, ui: &Ui) {
     if let Ok(list) = c.playlists() {
         let mut names: Vec<String> = list.into_iter().map(|p| p.name).collect();
         names.sort_by_key(|n| n.to_lowercase());
-        player.invoke_mut(move |p| p.set_playlists(names));
+        publish(ui, move |a| a.set_playlists(names));
     }
 }
 

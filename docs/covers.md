@@ -3,16 +3,16 @@
 Album covers, loaded in the background so scrolling never waits for the disk or the network.
 
 ## Pipeline
-`Covers::get(cover, size)` returns the thumbnail file if it is on disk, otherwise queues a job and returns `None`
-(QML shows the empty square). Four worker threads (`WORKERS`) take jobs **last-in first-out**, so what just scrolled into view loads
-first. A job (`load`):
-1. the thumbnail on disk (`~/.cache/mpdgrid/covers/<hash>.jpg`), else
-2. the source: an image file in the album folder (`library::find_cover`), else the track's embedded art via MPD
+The window asks through its `cover` callback. `Covers::get(path, size)` returns the image if it is in memory, otherwise
+reads the thumbnail from disk right there (so covers never flash in after a search); only a cover with no thumbnail yet is
+queued, and shows as an empty square until it is made. Four worker threads (`WORKERS`) take jobs **last-in first-out**, so what just scrolled into view loads
+first. A job (`load`) makes
+`~/.cache/mpdgrid/covers/<hash>.jpg` from the source: an image file in the album folder (`library::find_cover`), else the track's embedded art via MPD
    `readpicture`, else MPD `albumart`; decoded and downscaled to `size`, then written to the disk cache
    (write to a temporary name, then rename).
 
-A finished worker tells `Player` on the Qt thread, which bumps `coversReady` so QML asks again. Qt's `Image` decodes the
-file (asynchronously) and caches it in memory.
+A finished worker hands the pixels to the UI thread, which keeps them and bumps `covers-ready` so the window asks again.
+The workers decode, so an image already seen appears at once. The memory cache is never emptied.
 
 ## Details
 - `Cover { file, track, stamp }`: the image file if any, the MPD path of a track of the album, and that track's last-modified

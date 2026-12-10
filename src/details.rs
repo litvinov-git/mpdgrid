@@ -2,7 +2,6 @@
 
 use crate::library::Album;
 use mpd::Song;
-use serde_json::{Value, json};
 
 /// Minutes and seconds, as `3:07`.
 pub fn fmt_time(secs: f64) -> String {
@@ -57,8 +56,15 @@ fn length(secs: f64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { fmt_time(secs) }
 }
 
-/// The details of the album folder or the song file at `path`, as `{title, subtitle, rows: [[name, value]]}`.
-pub fn item(path: &str, albums: &[Album], queue: &[Song]) -> Value {
+/// What is said about an item: the heading and labelled details.
+pub struct Item {
+    pub title: String,
+    pub subtitle: String,
+    pub rows: Vec<(String, String)>,
+}
+
+/// The details of the album folder or the song file at `path`.
+pub fn item(path: &str, albums: &[Album], queue: &[Song]) -> Item {
     let mut details: Vec<(String, String)> = vec![];
     let (heading, subtitle);
     if let Some(a) = albums.iter().find(|a| a.dir == path) {
@@ -86,5 +92,5 @@ pub fn item(path: &str, albums: &[Album], queue: &[Song]) -> Value {
         subtitle = song.and_then(|(_, s)| s.artist.clone()).unwrap_or_default();
     }
     details.retain(|(_, value)| !value.is_empty());
-    json!({ "title": heading, "subtitle": subtitle, "rows": details })
+    Item { title: heading, subtitle, rows: details }
 }

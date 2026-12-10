@@ -1,6 +1,6 @@
 # `src/details.rs`
 
-What the options pane lists about an item. `item(path, albums, queue)` returns `{title, subtitle, rows}`.
+What the options pane lists about an item. `item(path, albums, queue)` returns an `Item { title, subtitle, rows }`.
 
 - Album: artist, the album-wide tags of its first song, number of songs, length, added, **Path**.
 - Song: every tag (title and artist are the heading), length, modified, place in the queue, **Path**.

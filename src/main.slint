@@ -1,0 +1,439 @@
+// The whole window, as a view: it shows what Rust sets and reports keys and clicks back. State lives in `app.rs`.
+import { LineEdit, ListView, Slider } from "std-widgets.slint";
+
+export struct Cell { path: string, title: string, subtitle: string }
+export struct CellRow { cells: [Cell] }
+export struct SongRow { pos: int, title: string, length: string }
+export struct Detail { name: string, value: string }
+export struct Choice { key: string, name: string, bold: bool }
+
+// A keycap and a name: the sort lists and the options.
+component Tile inherits Rectangle {
+    in property <Choice> choice;
+    callback clicked <=> touch.clicked;
+    height: 32px;
+    horizontal-stretch: 0;
+    touch := TouchArea { mouse-cursor: pointer; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            border-width: 1px;
+            border-color: #70707a;
+            Text { text: root.choice.key; font-weight: 700; color: #e4e4e7; }
+        }
+        Text {
+            text: root.choice.name;
+            vertical-alignment: center;
+            color: #e4e4e7;
+            font-weight: root.choice.bold ? 700 : 400;
+        }
+    }
+}
+
+// The title and subtitle right under a cover.
+component Heading inherits VerticalLayout {
+    in property <length> size;
+    in property <string> title;
+    in property <string> subtitle;
+    padding-top: root.size * 0.5;
+    spacing: 2px;
+    Text { text: root.title; horizontal-alignment: center; overflow: elide; font-size: root.size * 1.2; font-weight: 700; color: #e4e4e7; }
+    Text { text: root.subtitle; horizontal-alignment: center; overflow: elide; font-size: root.size * 0.85; color: #8b8b94; }
+}
+
+// A cover with a column beside it (wide) or under it (tall), shared by Now playing and the options.
+component CoverPage inherits Rectangle {
+    in property <image> art;
+    in property <float> np-scale: 1;
+    out property <bool> wide: self.width > self.height;
+    property <length> side: self.wide ? min(self.height, self.width * 0.5) : min(self.width, self.height * 0.55);
+    out property <length> column-width: self.wide ? self.width - self.side - 6px : self.width;
+    // The text grows with the column's width, from the body size to at most one and a half times it.
+    out property <length> text-size: (14px + (clamp(self.column-width / 30, 14px, 28px) - 14px) * 0.5) * self.np-scale;
+    Image {
+        x: root.wide ? 0 : (root.width - root.side) / 2;
+        y: 0;
+        width: root.side;
+        height: root.side;
+        source: root.art;
+        image-fit: contain;
+    }
+    Rectangle {
+        x: root.wide ? root.side + 6px : 0;
+        y: root.wide ? 0 : root.side;
+        width: root.column-width;
+        height: root.height - self.y;
+        @children
+    }
+}
+
+component PlayButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> filled;
+    callback clicked <=> touch.clicked;
+    width: 36px;
+    height: 36px;
+    background: root.filled ? (touch.has-hover ? white : #e4e4e7) : (touch.has-hover ? #232327 : transparent);
+    touch := TouchArea { mouse-cursor: pointer; }
+    Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.glyph;
+        fill: root.filled ? #0a0a0b : #e4e4e7;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "mpdgrid";
+    preferred-width: 1100px;
+    preferred-height: 760px;
+    background: #0a0a0b;
+    default-font-size: 14px;
+
+    // What the player publishes.
+    in property <string> error;
+    in property <bool> has-song;
+    in property <bool> playing-now;
+    in property <float> elapsed;
+    in property <float> duration;
+    in property <string> time;
+    in property <string> song-line;
+    in property <string> album;
+    in property <string> artist;
+    in property <string> current-file;
+    in property <int> playing: -1;
+    in property <int> covers-ready;
+
+    // The layout.
+    in property <bool> single;
+    in property <int> page; // 0: albums, 1: now playing
+    in property <bool> active: true;
+    in property <int> focus-token; // goes up when the keyboard has to move
+    in property <float> np-scale: 1;
+
+    // The albums.
+    in property <[CellRow]> grid-rows;
+    in property <int> album-count;
+    in property <int> album-selected;
+    in property <string> album-mode; // "", "search" or "sort"
+    in property <[Choice]> album-sorts;
+    in-out property <string> album-query;
+
+    // The queue.
+    in property <[SongRow]> songs;
+    in property <int> song-selected;
+    in property <string> song-mode;
+    in-out property <string> song-query;
+
+    // The options pane.
+    in property <string> options; // the album folder or song file it is for, "" when closed
+    in property <string> stage; // "menu", "playlists" or "name"
+    in property <string> option-title;
+    in property <string> option-subtitle;
+    in property <[Detail]> details;
+    in property <[Choice]> playlist-tiles;
+    in-out property <string> playlist-name;
+
+    in property <bool> help;
+    in property <[Detail]> keybinds;
+
+    pure callback cover(string, int, int) -> image; // path, pixels, covers-ready
+    callback key(string, bool) -> bool; // text, control
+    callback hovered(int);
+    callback columns-changed(int);
+    callback search-edited(int);
+    callback sort-picked(int, string);
+    callback play-album(string);
+    callback play-song(int);
+    callback previous();
+    callback toggle();
+    callback next();
+    callback seek(float);
+    callback preview(float); // the position being dragged to
+    callback rescaled(); // the window's scale factor changed
+    private property <float> scale: 1px / 1phx;
+    changed scale => { root.rescaled(); }
+    callback switch-focus();
+    callback option(string, string); // "add-to", "queue", "new", "add" (with the playlist) or "create"
+    callback close-help();
+
+    // Goes up when a highlight moved: each list then scrolls to its row.
+    in property <int> reveal-token;
+    in property <int> album-reveal-row;
+
+    property <bool> two-panes: root.has-song && !root.single;
+    property <bool> show-left: root.options != "" || (root.has-song && (!root.single || root.page == 1));
+    property <bool> show-right: root.options == "" ? !root.has-song || !root.single || root.page == 0 : root.two-panes;
+
+    forward-focus: keys;
+    changed focus-token => {
+        if !((root.page == 0 && root.album-mode == "search") || (root.page == 1 && root.song-mode == "search") || root.stage == "name") {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        capture-key-pressed(event) => { root.key(event.text, event.modifiers.control) ? accept : reject }
+        key-pressed(event) => { reject }
+
+        // The pages, above the playbar.
+        pages := Rectangle {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - self.y - (root.has-song ? playbar.height : 8px);
+            property <bool> side-by-side: self.width > self.height;
+            property <bool> split: root.show-left && root.show-right;
+            property <length> half-width: (self.width - 16px) / 2;
+            property <length> half-height: (self.height - 16px) / 2;
+
+            if root.show-left: left := TouchArea {
+                x: 0;
+                y: 0;
+                width: pages.split && pages.side-by-side ? pages.half-width : pages.width;
+                height: pages.split && !pages.side-by-side ? pages.half-height : pages.height;
+                changed mouse-x => { if self.has-hover { root.hovered(1); } }
+                changed mouse-y => { if self.has-hover { root.hovered(1); } }
+
+                if root.options == "": now := CoverPage {
+                    np-scale: root.np-scale;
+                    art: root.cover(root.current-file, 1024, root.covers-ready);
+                    // The songs are much bigger when the pane is wide: the column is tall and has room.
+                    property <length> song-size: self.text-size * 0.92 * (self.wide ? 1.25 : 1);
+                    VerticalLayout {
+                        spacing: 4px;
+                        Heading { size: now.text-size; title: root.album; subtitle: root.artist; }
+                        Rectangle { height: now.text-size; }
+                        if root.song-mode == "search": LineEdit {
+                            placeholder-text: "Search songs";
+                            text <=> root.song-query;
+                            property <int> token: root.focus-token;
+                            changed token => { if root.page == 1 { self.focus(); } }
+                            init => { if root.page == 1 { self.focus(); } }
+                            edited => { root.search-edited(1); }
+                        }
+                        if root.song-mode == "sort": Text { text: "Sort by:"; color: #e4e4e7; }
+                        if root.song-mode == "sort": HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            for choice in [{ key: "N", name: "Number" }, { key: "R", name: "Random" }, { key: "F", name: "Flip" }]: Tile {
+                                choice: choice;
+                                clicked => { root.sort-picked(1, choice.key.to-lowercase()); }
+                            }
+                        }
+                        list := ListView {
+                            property <int> token: root.reveal-token;
+                            changed token => { self.ensure-row-visible(root.song-selected, ScrollBehavior.instant); }
+                            for song[i] in root.songs: Rectangle {
+                                height: now.song-size * 2;
+                                width: list.visible-width;
+                                background: song.pos == root.playing ? #2d2d32 : row-touch.has-hover ? #232327 : transparent;
+                                border-width: root.active && root.page == 1 && root.song-mode != "sort" && i == root.song-selected ? 2px : 0px;
+                                border-color: white;
+                                row-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.play-song(song.pos); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: now.song-size * 0.6;
+                                    padding-right: now.song-size * 0.6;
+                                    Text { width: now.song-size * 2; text: song.pos + 1; color: #8b8b94; font-size: now.song-size; vertical-alignment: center; }
+                                    Text { horizontal-stretch: 1; text: song.title; overflow: elide; color: song.pos == root.playing ? #e4e4e7 : #b6b6b9; font-size: now.song-size; vertical-alignment: center; }
+                                    Text { text: song.length; color: #8b8b94; font-family: "monospace"; font-size: now.song-size; vertical-alignment: center; horizontal-alignment: right; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.options != "": opts := CoverPage {
+                    np-scale: root.np-scale;
+                    art: root.cover(root.options, 1024, root.covers-ready);
+                    VerticalLayout {
+                        spacing: 6px;
+                        Heading { size: opts.text-size; title: root.option-title; subtitle: root.option-subtitle; }
+                        if root.stage == "menu": HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            Tile { choice: { key: "A", name: "Add to" }; clicked => { root.option("add-to", ""); } }
+                            Tile { choice: { key: "Q", name: "Queue" }; clicked => { root.option("queue", ""); } }
+                            Tile { choice: { key: "N", name: "New" }; clicked => { root.option("new", ""); } }
+                        }
+                        if root.stage == "playlists": FlexboxLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            for choice in root.playlist-tiles: Tile {
+                                choice: choice;
+                                clicked => { root.option("add", choice.name); }
+                            }
+                        }
+                        if root.stage == "playlists" && root.playlist-tiles.length == 0: Text { text: "No playlists yet"; color: #8b8b94; horizontal-alignment: center; }
+                        if root.stage == "name": LineEdit {
+                            placeholder-text: "Playlist name";
+                            text <=> root.playlist-name;
+                            property <int> token: root.focus-token;
+                            changed token => { self.focus(); }
+                            init => { self.focus(); }
+                        }
+                        ListView {
+                            for detail in root.details: HorizontalLayout {
+                                height: opts.text-size * 1.84;
+                                padding-left: opts.text-size * 0.55;
+                                Text { width: opts.text-size * 7.4; text: detail.name; overflow: elide; color: #8b8b94; font-size: opts.text-size * 0.92; vertical-alignment: center; }
+                                Text { horizontal-stretch: 1; text: detail.value; overflow: elide; color: #b6b6b9; font-size: opts.text-size * 0.92; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.show-right: right := TouchArea {
+                x: pages.split && pages.side-by-side ? pages.half-width + 16px : 0;
+                y: pages.split && !pages.side-by-side ? pages.half-height + 16px : 0;
+                width: pages.split && pages.side-by-side ? pages.half-width : pages.width;
+                height: pages.split && !pages.side-by-side ? pages.half-height : pages.height;
+                changed mouse-x => { if self.has-hover { root.hovered(0); } }
+                changed mouse-y => { if self.has-hover { root.hovered(0); } }
+
+                VerticalLayout {
+                    spacing: 4px;
+                    if root.error != "": Text { text: root.error; wrap: word-wrap; color: #f87171; }
+                    if root.album-mode == "search": LineEdit {
+                        placeholder-text: "Search albums";
+                        text <=> root.album-query;
+                        property <int> token: root.focus-token;
+                        changed token => { if root.page == 0 { self.focus(); } }
+                        init => { if root.page == 0 { self.focus(); } }
+                        edited => { root.search-edited(0); }
+                    }
+                    if root.album-mode == "sort": Text { text: "Sort by:"; color: #e4e4e7; }
+                    if root.album-mode == "sort": FlexboxLayout {
+                        spacing: 8px;
+                        for choice in root.album-sorts: Tile {
+                            choice: choice;
+                            clicked => { root.sort-picked(0, choice.key.to-lowercase()); }
+                        }
+                    }
+                    grid := ListView {
+                        // Covers grow from 180 so the columns fill the width.
+                        property <length> gap: 8px;
+                        property <int> columns: max(1, floor((self.visible-width + self.gap) / (180px + self.gap)));
+                        property <length> side: max(1px, floor((self.visible-width - self.gap * (self.columns - 1)) / self.columns / 1px) * 1px);
+                        // Thumbnails come in 128 px steps, so resizing reuses cached files.
+                        property <int> pixels: clamp(ceil(self.side / 1phx / 128), 2, 8) * 128;
+                        changed columns => { root.columns-changed(self.columns); }
+                        property <int> token: root.reveal-token;
+                        changed token => {
+                            // The first report can come before anyone listens, so say it again with every new layout.
+                            root.columns-changed(self.columns);
+                            self.ensure-row-visible(root.album-reveal-row, ScrollBehavior.instant);
+                        }
+                        init => { root.columns-changed(self.columns); }
+                        for row[r] in root.grid-rows: Rectangle {
+                            height: grid.side + 56px;
+                            width: grid.visible-width;
+                            for cell[c] in row.cells: Rectangle {
+                                x: c * (grid.side + grid.gap);
+                                width: grid.side;
+                                Rectangle {
+                                    y: 0;
+                                    height: grid.side;
+                                    background: #111113;
+                                    property <bool> cursor: root.active && root.page == 0 && root.album-mode != "sort" && r * grid.columns + c == root.album-selected;
+                                    Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: root.cover(cell.path, grid.pixels, root.covers-ready);
+                                        image-fit: contain;
+                                    }
+                                    Rectangle {
+                                        border-color: white;
+                                        border-width: parent.cursor ? 3px : touch.has-hover ? 1px : 0px;
+                                    }
+                                    touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.play-album(cell.path); }
+                                    }
+                                }
+                                Text { x: 0; y: grid.side + 6px; width: grid.side; text: cell.title; overflow: elide; color: #e4e4e7; }
+                                Text { x: 0; y: grid.side + 26px; width: grid.side; text: cell.subtitle; overflow: elide; color: #8b8b94; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The playbar: the progress line, three buttons, the song and the time.
+        playbar := Rectangle {
+            visible: root.has-song;
+            y: parent.height - self.height;
+            height: 62px;
+            VerticalLayout {
+                progress := Slider {
+                    property <bool> dragging;
+                    property <float> follow: root.elapsed;
+                    minimum: 0;
+                    maximum: max(1, root.duration);
+                    enabled: root.duration > 0;
+                    changed follow => { if !self.dragging { self.value = self.follow; } }
+                    changed(value) => {
+                        self.dragging = true;
+                        root.preview(value);
+                    }
+                    released(value) => {
+                        self.dragging = false;
+                        root.seek(value);
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-bottom: 4px;
+                    spacing: 4px;
+                    PlayButton { glyph: "M3 3h2v10H3z M13 3v10L5 8z"; clicked => { root.previous(); } }
+                    PlayButton { filled: true; glyph: root.playing-now ? "M4 3h3v10H4z M9 3h3v10H9z" : "M4 3l9 5-9 5z"; clicked => { root.toggle(); } }
+                    PlayButton { glyph: "M11 3h2v10h-2z M3 3l8 5-8 5z"; clicked => { root.next(); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        // Clicking the song's name switches the focus.
+                        TouchArea { mouse-cursor: pointer; clicked => { root.switch-focus(); } }
+                        Text { x: 12px; width: parent.width - 12px; height: parent.height; text: root.song-line; overflow: elide; font-size: 17px; vertical-alignment: center; color: #e4e4e7; }
+                    }
+                    Text { text: root.time; color: #8b8b94; font-family: "monospace"; vertical-alignment: center; }
+                }
+            }
+        }
+
+        // The list of keybinds; Escape, the help key or a click outside closes it.
+        if root.help: Rectangle {
+            background: #00000099;
+            TouchArea { clicked => { root.close-help(); } }
+            Rectangle {
+                width: panel.preferred-width;
+                height: panel.preferred-height;
+                background: #111113;
+                border-width: 1px;
+                border-color: #2a2a2f;
+                TouchArea {} // a click on the list itself does not close it
+                panel := VerticalLayout {
+                    padding: 16px;
+                    spacing: 5px;
+                    Text { text: "Keybinds"; font-weight: 700; color: #e4e4e7; }
+                    for bind in root.keybinds: HorizontalLayout {
+                        spacing: 24px;
+                        Text { min-width: 340px; text: bind.name; color: #e4e4e7; }
+                        Text { min-width: 50px; text: bind.value; color: #8b8b94; }
+                    }
+                }
+            }
+        }
+    }
+}

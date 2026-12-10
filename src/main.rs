@@ -1,4 +1,4 @@
-//! mpdgrid: an album-focused MPD frontend (Qt Quick, through Qt Bridge). See `CLAUDE.md` and `docs/`.
+//! mpdgrid: an album-focused MPD frontend (Slint). See `CLAUDE.md` and `docs/`.
 
 mod app;
 mod backend;
@@ -8,15 +8,20 @@ mod covers;
 mod details;
 mod library;
 mod state;
-
-use qtbridge::QApp;
+mod ui;
 
 /// Reads the command line and the config, then opens the window.
-fn main() {
+fn main() -> Result<(), slint::PlatformError> {
     let config = match cli::parse(std::env::args_os().skip(1)) {
         Ok(cli::Cli::Run { config }) => config,
-        Ok(cli::Cli::Help) => return print!("mpdgrid {}\n{}", env!("CARGO_PKG_VERSION"), cli::USAGE),
-        Ok(cli::Cli::Version) => return println!("mpdgrid {}", env!("CARGO_PKG_VERSION")),
+        Ok(cli::Cli::Help) => {
+            print!("mpdgrid {}\n{}", env!("CARGO_PKG_VERSION"), cli::USAGE);
+            return Ok(());
+        }
+        Ok(cli::Cli::Version) => {
+            println!("mpdgrid {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
         Err(e) => {
             eprintln!("mpdgrid: {e}\nTry 'mpdgrid --help'.");
             std::process::exit(2)
@@ -26,9 +31,9 @@ fn main() {
         eprintln!("config error: {e}");
         std::process::exit(1)
     });
-    // The application must exist before any QObject does.
-    let mut qt = QApp::new();
-    let player = app::Player::start(cfg);
-    let code = qt.application_name("mpdgrid").set_initial_object("backend", player).load_qml(app::QML).run();
-    std::process::exit(code)
+    slint::BackendSelector::new().select()?;
+    slint::set_xdg_app_id("mpdgrid")?;
+    let window = ui::MainWindow::new()?;
+    app::App::start(&window, cfg);
+    slint::ComponentHandle::run(&window)
 }

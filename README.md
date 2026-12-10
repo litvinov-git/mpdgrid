@@ -6,11 +6,15 @@ A dead simple (~2,000 lines of code) music player for people who listen in album
 ## Why?
 Almost no music players that I found were simple enough and focused on albums. Many of them also don't look quite right. Or some that check all the boxes are GTK, meaning they take some time to launch, which I, strangely, don't like.
 ## How?
-Technically, this is an mpd frontend (so not an actual player) built on Rust and Qt Quick (through Qt Bridge). It has a simple config and caches the album covers to launch instantly. Claude wrote it: first with egui in a couple of hours, over multiple prompts under active supervision, then ported to Qt (this branch). It's a tool I wanted for my own use, shared in case it is useful to someone else.
+Technically, this is an mpd frontend (so not an actual player) built on Rust and Slint. It has a simple config and caches the album covers to launch instantly. Claude wrote it: first with egui in a couple of hours, over multiple prompts under active supervision, then ported to Qt, then to Slint (this branch). It's a tool I wanted for my own use, shared in case it is useful to someone else.
 ## What next?
 I am going to add some more features and then maintain it. The main focus now is more keybinds, then the Android app probably. Feature requests and PRs are welcome. You can implement a feature with your own agent, or make it open an issue in this repo. Handcoding would also be welcome, and I hope we will have time for more of it.
+## Which toolkit?
+The same player is written three times: egui (`main`), Qt Quick (`qt`) and Slint (`slint`). [BENCHMARKS.md](BENCHMARKS.md)
+compares them: startup time, memory, CPU and GPU use, how they cope with large libraries, and how much code each took.
+
 ## Usage
-You need a running MPD with your music in its database, a recent Rust toolchain, a C++ compiler and Qt 6.10+ (base and declarative, with `qmake` on `PATH`).
+You need a running MPD with your music in its database, and a recent Rust toolchain (1.95+).
 
 ```
 cargo run --release
