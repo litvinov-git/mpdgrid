@@ -35,12 +35,12 @@ The window shows Now playing and the albums side by side. One of them has the fo
 | `Esc` | Close what is open, then unfocus. |
 | `Ctrl` `+` / `-` | Zoom. The scale is remembered unless the config sets `ui_scale`. |
 
-Moving the pointer into the other pane moves the focus to it. The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config.
+The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config.
 
 ### Options
-`;` replaces Now playing with a pane showing the cover and the details of the highlighted album or song, or of the one that is playing when nothing is highlighted (after `Esc`). Below them:
+`;` replaces Now playing with a pane showing the cover and the highlighted album or song, or the one that is playing when nothing is highlighted (after `Esc`). The options are on top:
 - `A` adds it to a stored playlist (pick one with `1` to `9`),
 - `Q` adds it to the end of the queue,
 - `N` starts a new stored playlist with it (type the name and press `Enter`).
 
-`Esc` goes back a step or closes the pane.
+Under them is a list of what is known about the item: every tag, the length, when it was added, the path. `Esc` goes back a step or closes the pane.

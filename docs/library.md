@@ -3,9 +3,10 @@
 The album library: one `Album` per folder of the MPD database, how to sort and search them.
 
 ## Loading (`load`)
-`listall` returns only file paths, so files are grouped by folder and the tags (`lsinfo`) of the **first file of each
-folder** name the album: Album (else the folder name), AlbumArtist (else Artist), the year from Date, and the last-modified
-time (used for "New"). The cover is the best image in the folder (`find_cover`: `cover`, `folder`, `front` or `album`
+`listall` returns only file paths, so files are grouped by folder. One `lsinfo` call per folder returns its songs with their
+lengths: the tags of the **first song** name the album, and the lengths add up to the album's `length`: Album (else the folder name), AlbumArtist (else Artist), the year from Date, and the last-modified
+time (used for "New"). The album also keeps `tags`, the first song's tags that describe the album and not one track
+(genre, composer, label, ...), for the options pane. The cover is the best image in the folder (`find_cover`: `cover`, `folder`, `front` or `album`
 first, else any jpg/png), else the first track's embedded art.
 
 Consequence: albums are folders. A multi-disc album in `CD1`/`CD2` folders is two albums; a folder of loose songs is one.

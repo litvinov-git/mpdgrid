@@ -19,6 +19,10 @@ pub struct Album {
     /// Last-modified timestamp of the first track (ISO 8601, sorts lexically).
     pub added: String,
     pub files: Vec<String>,
+    /// The tags of the first song that describe the album (not one track): genre, label, composer and so on.
+    pub tags: Vec<(String, String)>,
+    /// The length of all the songs together, in seconds.
+    pub length: f64,
     pub cover: Cover,
     /// "artist album year", lowercase: what a search matches against.
     search: String,
@@ -113,8 +117,14 @@ pub fn load(c: &mut Client, music_dir: &Path) -> mpd::error::Result<Vec<Album>> 
     }
     let mut albums = Vec::with_capacity(dirs.len());
     for (dir, files) in dirs {
-        let first = c.lsinfo(at(&files[0]))?.into_iter().next().unwrap_or_default();
-        albums.push(album(dir, files, &first, music_dir));
+        // The folder's own songs, with their lengths; one call per folder, as before.
+        let mut songs = c.lsinfo(at(&dir)).unwrap_or_default();
+        if songs.is_empty() {
+            songs = c.lsinfo(at(&files[0]))?;
+        }
+        let length = songs.iter().filter_map(|s| s.duration).map(|d| d.as_secs_f64()).sum();
+        let first = songs.into_iter().next().unwrap_or_default();
+        albums.push(album(dir, files, &first, length, music_dir));
     }
     Ok(albums)
 }
@@ -129,13 +139,21 @@ fn tag<'a>(s: &'a Song, key: &str) -> Option<&'a str> {
     s.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
 }
 
-/// Builds an album from its folder, its files and the tags of its first file.
-fn album(dir: String, files: Vec<String>, first: &Song, music_dir: &Path) -> Album {
+/// Builds an album from its folder, its files, their total length and the tags of its first file.
+fn album(dir: String, files: Vec<String>, first: &Song, length: f64, music_dir: &Path) -> Album {
     let fallback = dir.rsplit('/').next().unwrap_or("").to_string();
     let name = tag(first, "Album").map(str::to_string).unwrap_or(fallback);
     let artist = tag(first, "AlbumArtist").or(first.artist.as_deref()).unwrap_or("").to_string();
     let year: String = tag(first, "Date").unwrap_or("").chars().take(4).collect();
     let search = format!("{artist} {name} {year}").to_lowercase();
+    // What is about the album, not about one track (those are shown for songs).
+    let per_track = ["Title", "Track", "Disc", "Time", "Name", "Album", "Artist", "AlbumArtist"];
+    let tags = first
+        .tags
+        .iter()
+        .filter(|(k, _)| !per_track.iter().any(|t| t.eq_ignore_ascii_case(k)) && !k.to_lowercase().contains("trackid"))
+        .cloned()
+        .collect();
     Album {
         cover: Cover {
             file: find_cover(&music_dir.join(&dir)),
@@ -148,6 +166,8 @@ fn album(dir: String, files: Vec<String>, first: &Song, music_dir: &Path) -> Alb
         artist,
         year,
         files,
+        tags,
+        length,
         search,
     }
 }

@@ -1,15 +1,15 @@
 //! The options of an item (add to a playlist, queue, new playlist) and the pane that shows them: the pane takes the
 //! place of Now playing and shows the cover and the details of the album or song, with the options below.
 
-use super::tiles::{TILE_H, TILE_W, tiles_in};
-use super::{Env, draw_cover, fmt_time};
+use super::tiles::{TILE_H, TILE_W, capitalized, tile_height, tiles_in};
+use super::{Env, LIST_TEXT, cover_page, fmt_time, heading, paint_text, text_size};
 use crate::{
     backend::{Backend, Cmd},
     covers::{Cover, Covers},
     library::Album,
 };
-use egui::{Event, Id, Key, Rect, RichText, Ui, UiBuilder, vec2};
-use fastframe_ui::{DescriptionList, Input, Size, input_styles};
+use egui::{Event, Id, Key, Rect, Sense, Ui, UiBuilder, vec2};
+use fastframe_ui::{Input, VirtualList, input_styles};
 use mpd::Song;
 use std::path::Path;
 
@@ -86,6 +86,17 @@ impl Options {
         Self { target, stage: Stage::Menu, name: String::new(), focus: false }
     }
 
+    /// How tall the options are at this step, in a column `width` wide: just room for their tiles (or the name field).
+    pub fn height(&self, width: f32, playlists: &[String]) -> f32 {
+        let inner = width - 2.0 * PAD;
+        let content = match self.stage {
+            Stage::Menu => tile_height(inner, 3),
+            Stage::Playlists => tile_height(inner, playlists.len().clamp(1, 9)),
+            Stage::Name => TILE_H,
+        };
+        content + 2.0 * PAD
+    }
+
     /// Options are open and no text field is: no key should reach a widget behind them.
     pub fn swallows_keys(&self) -> bool {
         self.stage != Stage::Name
@@ -136,7 +147,7 @@ impl Options {
 
 /// The options, centred in `rect`. Returns what a click chose.
 pub fn buttons(ui: &mut Ui, rect: Rect, options: &mut Options, playlists: &[String]) -> Option<Action> {
-    let inner = rect.shrink(8.0);
+    let inner = rect.shrink(PAD);
     let tile = |key: &str, name: &str| (key.to_string(), name.to_string(), false);
     match options.stage {
         Stage::Menu => match tiles_in(ui, inner, &[tile("a", "Add to"), tile("q", "Queue"), tile("n", "New")], false) {
@@ -182,34 +193,66 @@ pub fn buttons(ui: &mut Ui, rect: Rect, options: &mut Options, playlists: &[Stri
     None
 }
 
+/// The space around the options' tiles, in points.
+const PAD: f32 = 4.0;
+
 /// What the pane says about the item: its cover, a title and a subtitle, and labelled details.
 struct Item {
     cover: Cover,
     title: String,
     subtitle: String,
-    details: Vec<(&'static str, String)>,
+    details: Vec<(String, String)>,
 }
 
-/// The value of a tag of a song, ignoring the case of the tag name.
-fn tag<'a>(song: &'a Song, key: &str) -> Option<&'a str> {
-    song.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
+/// A tag's name as shown: `AlbumArtist` is "Album artist", `MUSICBRAINZ_ALBUMID` is "Musicbrainz albumid".
+fn label(key: &str) -> String {
+    match key.to_lowercase().as_str() {
+        "albumartist" => "Album artist".into(),
+        "originaldate" => "Original date".into(),
+        "format" => "Audio format".into(),
+        "realuri" => "Full path".into(),
+        other => capitalized(&other.replace('_', " ")),
+    }
+}
+
+/// Turns tags into rows: nicer names, dates without the empty time, and a tag with several values (several composers,
+/// say) as one row. `skip` names the tags that are shown elsewhere (or are MPD's own bookkeeping).
+fn rows<'a>(tags: impl Iterator<Item = &'a (String, String)>, skip: &[&str]) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = vec![];
+    for (key, value) in tags.filter(|(k, _)| !skip.iter().any(|s| s.eq_ignore_ascii_case(k))) {
+        let value = value.trim_end_matches(" 00:00:00");
+        let value =
+            if key.eq_ignore_ascii_case("added") { value.chars().take(10).collect() } else { value.to_string() };
+        match rows.iter_mut().find(|(name, _)| *name == label(key)) {
+            Some((_, joined)) => *joined = format!("{joined}, {value}"),
+            None => rows.push((label(key), value)),
+        }
+    }
+    rows
+}
+
+/// A length in seconds: `3:07`, or `1:12:30` from an hour on.
+fn length(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { fmt_time(secs) }
 }
 
 /// The details of `target`, from the library and the queue.
 fn item(target: &Target, albums: &[Album], queue: &[Song]) -> Item {
     match target {
         Target::Album(dir) => match albums.iter().find(|a| &a.dir == dir) {
-            Some(a) => Item {
-                cover: a.cover.clone(),
-                title: a.name.clone(),
-                subtitle: a.artist.clone(),
-                details: vec![
-                    ("Year", a.year.clone()),
-                    ("Songs", a.files.len().to_string()),
-                    ("Added", a.added.chars().take(10).collect()),
-                    ("Folder", a.dir.clone()),
-                ],
-            },
+            Some(a) => {
+                let mut details = vec![("Artist".to_string(), a.artist.clone())];
+                // MPD's own fields (the length of one song, when it was added) are not about the album.
+                details.extend(rows(a.tags.iter(), &["Duration", "Added"]));
+                details.extend([
+                    ("Songs".to_string(), a.files.len().to_string()),
+                    ("Length".to_string(), length(a.length)),
+                    ("Added".to_string(), a.added.chars().take(10).collect()),
+                    ("Path".to_string(), a.dir.clone()),
+                ]);
+                Item { cover: a.cover.clone(), title: a.name.clone(), subtitle: a.artist.clone(), details }
+            }
             None => Item {
                 cover: Cover { file: None, track: String::new(), stamp: String::new() },
                 title: dir.clone(),
@@ -218,76 +261,70 @@ fn item(target: &Target, albums: &[Album], queue: &[Song]) -> Item {
             },
         },
         Target::Song(file) => {
-            let song = queue.iter().find(|s| &s.file == file);
+            let song = queue.iter().enumerate().find(|(_, s)| &s.file == file);
             let dir = Path::new(file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             let cover = albums.iter().find(|a| a.dir == dir).map(|a| a.cover.clone()).unwrap_or(Cover {
                 file: None,
                 track: file.clone(),
-                stamp: song.and_then(|s| s.last_mod.clone()).unwrap_or_default(),
+                stamp: song.and_then(|(_, s)| s.last_mod.clone()).unwrap_or_default(),
             });
             let title = song
-                .and_then(|s| s.title.clone())
+                .and_then(|(_, s)| s.title.clone())
                 .unwrap_or_else(|| file.rsplit('/').next().unwrap_or(file).to_string());
             let mut details = vec![];
-            if let Some(s) = song {
-                let number = match (tag(s, "Track"), tag(s, "Disc")) {
-                    (Some(t), Some(d)) => format!("{t} (disc {d})"),
-                    (Some(t), None) => t.to_string(),
-                    _ => String::new(),
-                };
-                details = vec![
-                    ("Album", tag(s, "Album").unwrap_or("").to_string()),
-                    ("Track", number),
-                    ("Year", tag(s, "Date").unwrap_or("").chars().take(4).collect()),
-                    ("Genre", tag(s, "Genre").unwrap_or("").to_string()),
-                    ("Length", s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()))),
-                ];
+            if let Some((position, s)) = song {
+                // Every tag the file has (the title and the artist are the heading), then what MPD knows about it.
+                details.extend(rows(s.tags.iter(), &["Title", "Duration", "Time"]));
+                details.push(("Length".to_string(), s.duration.map_or(String::new(), |d| length(d.as_secs_f64()))));
+                details.push(("Modified".to_string(), s.last_mod.as_deref().unwrap_or("").chars().take(10).collect()));
+                details.push(("In the queue".to_string(), format!("{} of {}", position + 1, queue.len())));
             }
-            details.push(("File", file.clone()));
-            Item { cover, title, subtitle: song.and_then(|s| s.artist.clone()).unwrap_or_default(), details }
+            details.push(("Path".to_string(), file.clone()));
+            Item { cover, title, subtitle: song.and_then(|(_, s)| s.artist.clone()).unwrap_or_default(), details }
         }
     }
 }
 
-/// Draws the pane over the whole `ui`. Returns what a click on an option chose.
+/// Draws the pane over the whole `ui`, laid out like Now playing (the cover and the heading are the same size). Returns what a
+/// click on an option chose.
 pub fn show(ui: &mut Ui, options: &mut Options, env: &Env, covers: &mut Covers) -> Option<Action> {
     let item = item(&options.target, env.albums, env.queue);
-    let avail = ui.available_size();
     let mut chosen = None;
-    if avail.x > avail.y {
-        let side = avail.y.min(avail.x * 0.5);
-        ui.horizontal_top(|ui| {
-            draw_cover(ui, &item.cover, side, covers);
-            ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| {
-                ui.vertical(|ui| chosen = details(ui, &item, options, env.playlists))
-            });
-        });
-    } else {
-        let side = avail.x.min(avail.y * 0.45);
-        ui.vertical_centered(|ui| draw_cover(ui, &item.cover, side, covers));
-        chosen = details(ui, &item, options, env.playlists);
-    }
+    cover_page(ui, &item.cover, covers, |ui| chosen = details(ui, &item, options, env));
     chosen
 }
 
-/// The title, the details and the options, in a column.
-fn details(ui: &mut Ui, item: &Item, options: &mut Options, playlists: &[String]) -> Option<Action> {
-    // A little larger than the body text, like Now playing's.
-    let size = egui::TextStyle::Body.resolve(ui.style()).size * 1.25;
-    ui.add_space(size * 0.5);
-    ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(RichText::new(&item.title).size(size * 1.2).strong()).truncate());
-        ui.add(egui::Label::new(RichText::new(&item.subtitle).size(size * 0.85).weak()).truncate());
+/// The heading, the options and, under them, the details as a list.
+fn details(ui: &mut Ui, item: &Item, options: &mut Options, env: &Env) -> Option<Action> {
+    let size = text_size(ui, env.np_scale);
+    heading(ui, size, &item.title, &item.subtitle);
+    ui.add_space(size * 0.3);
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), options.height(ui.available_width(), env.playlists)),
+        Sense::hover(),
+    );
+    let chosen = buttons(ui, rect, options, env.playlists);
+    ui.add_space(size * 0.3);
+    info_list(ui, &item.details, size * LIST_TEXT);
+    chosen
+}
+
+/// The details as rows like the songs of the queue: the name in the first column, the value after it.
+fn info_list(ui: &mut Ui, rows: &[(String, String)], size: f32) {
+    let rows: Vec<_> = rows.iter().filter(|(_, v)| !v.is_empty()).collect();
+    VirtualList::new(rows.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false)).show(ui, |ui, i| {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::hover());
+        let inner = rect.shrink2(vec2(size * 0.6, 0.0));
+        let name_w = size * 8.0;
+        let (name, value) = rows[i];
+        let (weak, text) = (ui.visuals().weak_text_color(), ui.visuals().text_color().gamma_multiply(0.8));
+        paint_text(ui, inner.with_max_x(inner.left() + name_w), name, size, weak);
+        paint_text(
+            ui,
+            Rect::from_min_max(inner.left_top() + vec2(name_w, 0.0), inner.right_bottom()),
+            value,
+            size,
+            text,
+        );
     });
-    ui.add_space(size * 0.8);
-    let mut list = DescriptionList::new().size(Size::Large).label_width(size * 6.0);
-    for (label, value) in item.details.iter().filter(|(_, v)| !v.is_empty()) {
-        list = list.item(*label, value.as_str(), 1);
-    }
-    ui.add(list);
-    ui.add_space(size);
-    // The options sit right below the details, in room for a few rows.
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size * 6.0), egui::Sense::hover());
-    buttons(ui, rect, options, playlists)
 }

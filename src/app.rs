@@ -321,22 +321,13 @@ impl App {
                 };
                 // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
                 let frame = page(ui.style());
-                let np_rect = panel
-                    .resizable(false)
-                    .show_separator_line(false)
-                    .frame(frame)
-                    .show(ui, |ui| match &mut self.options {
-                        Some(o) => chosen = options_pane(ui, o, &mut self.covers),
-                        None => now_playing(ui, &mut self.np, &mut self.covers, song),
-                    })
-                    .response
-                    .rect;
-                let grid_rect = egui::CentralPanel::default()
+                panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| match &mut self.options {
+                    Some(o) => chosen = options_pane(ui, o, &mut self.covers),
+                    None => now_playing(ui, &mut self.np, &mut self.covers, song),
+                });
+                egui::CentralPanel::default()
                     .frame(page(ui.style()))
-                    .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers))
-                    .response
-                    .rect;
-                self.follow_pointer(ui, np_rect, grid_rect);
+                    .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
             }
             _ if self.options.is_some() => {
                 let o = self.options.as_mut().unwrap();
@@ -356,28 +347,6 @@ impl App {
             }
         }
         chosen
-    }
-
-    /// In the split view the focus follows the pointer into the other pane, unless a prompt is open in this one. The pane
-    /// takes the focus, but its cursor stays where it was: it is not sent back to the playing song as when Tab brings it.
-    fn follow_pointer(&mut self, ui: &egui::Ui, np: egui::Rect, grid: egui::Rect) {
-        let pointer = ui.input(|i| (i.pointer.delta() != egui::Vec2::ZERO).then(|| i.pointer.hover_pos()).flatten());
-        let over = pointer.and_then(|p| {
-            if np.contains(p) {
-                Some(Focus::NowPlaying)
-            } else if grid.contains(p) {
-                Some(Focus::Albums)
-            } else {
-                None
-            }
-        });
-        if let Some(pane) = over.filter(|pane| *pane != self.focus)
-            && !self.prompt(true).prompting()
-        {
-            self.focus = pane;
-            self.last_focus = pane;
-            self.active = true;
-        }
     }
 
     /// The keybinds, as a FastFrame command palette without a search field; Escape or a click outside closes it.

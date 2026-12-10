@@ -7,8 +7,9 @@ The cover and the queue. A wide pane puts the cover on the left and the songs on
 page gets the focus. `handle` passes events to the prompt; a sort letter reorders the queue.
 
 ## Drawing (`show`, `tracks`)
-- The album name and artist as a centred heading, then the search field or the sort list (only while open), then the rows.
-- Text sizes grow with the pane's width (`SCALING` of the growth is kept) and are multiplied by `now_playing_scale`.
+- The album name and artist as a centred heading (`heading`), then the search field or the sort list (only while open), then the rows.
+- Text sizes come from `text_size` (they grow with the pane's width and are multiplied by `now_playing_scale`). The song
+  rows use `LIST_TEXT` (0.92) of that size, a little smaller than the heading.
 - The rows are a FastFrame `VirtualList` (fixed row height, only the rows in view are drawn). `row` draws one: number, title,
   monospace duration, a lighter fill for the playing song and a frame for the highlight.
 - A search shows the fuzzy matches (title, artist, album), best first, with their queue numbers. Enter plays the highlighted

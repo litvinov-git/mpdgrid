@@ -8,7 +8,7 @@ It implements `eframe::App`.
 | --- | --- |
 | `view` | `View::Split` (both pages) or `View::Single` (one page). Saved in `state.toml`. |
 | `focus` | The page the keys act on (`Focus::Albums` or `Focus::NowPlaying`). In the single view it is also the page shown. |
-| `active` | Whether the focus is shown and takes the keys. Esc turns it off; a move key, Tab, `f`, `s`, `;` or the pointer entering the other pane turns it on. |
+| `active` | Whether the focus is shown and takes the keys. Esc turns it off; a move key, Tab, `f`, `s` or `;` turns it on. |
 | `last_focus` | The focus on the previous frame, to notice when Now playing gets it (its cursor then starts on the playing song). |
 | `tab` | Tab presses counted by `raw_input_hook` since the last frame. |
 | `albums`, `np` | The two pages' state (`albums::State`, `now_playing::State`). |
@@ -42,13 +42,10 @@ In this order, first match wins:
 
 ## Layout (`pages`)
 - Split view with a song: Now playing in a left panel (a top panel in a tall window), half the size; the albums in the
-  central panel. The options pane replaces Now playing's content. `follow_pointer` moves the focus to the pane the pointer
-  moves into (not while a prompt is open in the current one, and the other pane's cursor keeps its place).
+  central panel. The options pane replaces Now playing's content. The focus does not follow the pointer.
 - Options open in the single view: the options pane fills the window.
 - Single view: the focused page alone.
 - The page frames have no bottom margin when a song is playing, so content runs down to the progress line.
 
 ## Gotchas
 - `raw_input_hook` takes Tab before egui turns it into keyboard-focus navigation.
-- `pointer.delta()` (not `is_moving()`) detects real pointer motion; a resting pointer must not take the focus back.
-- Pointer-focus cannot be tested with `hyprctl` cursor warps (they do not reach the app as motion).

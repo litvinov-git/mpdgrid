@@ -4,21 +4,18 @@
 use super::options::Target;
 use super::prompt::{Mode, Out, Prompt};
 use super::tiles::capitalized;
-use super::{Env, draw_cover, fmt_time, paint_text};
+use super::{Env, LIST_TEXT, cover_page, fmt_time, heading, paint_text, text_size};
 use crate::{
     backend::{Backend, Cmd},
     config::Keys,
     covers::{Cover, Covers},
     library,
 };
-use egui::{Event, RichText, Sense, Ui, vec2};
+use egui::{Event, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
 use mpd::Song;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
-
-/// How much of the window-width growth of the text is kept: 0 = a fixed size, 1 = full growth.
-const SCALING: f32 = 0.5;
 
 /// The queue page's state: the prompts and the highlight (in `prompt`).
 #[derive(Default)]
@@ -111,39 +108,15 @@ pub fn show(
         stamp: current.last_mod.clone().unwrap_or_default(),
     });
 
-    let avail = ui.available_size();
-    if avail.x > avail.y {
-        let side = avail.y.min(avail.x * 0.5);
-        ui.horizontal_top(|ui| {
-            draw_cover(ui, &cover, side, covers);
-            ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| {
-                ui.vertical(|ui| tracks(ui, st, focused, env, current, backend))
-            });
-        });
-    } else {
-        let side = avail.x.min(avail.y * 0.55);
-        ui.vertical_centered(|ui| draw_cover(ui, &cover, side, covers));
-        tracks(ui, st, focused, env, current, backend);
-    }
+    cover_page(ui, &cover, covers, |ui| tracks(ui, st, focused, env, current, backend));
 }
 
-/// Sized from the body text size (the album page's scale), growing with the column width.
-/// SCALING is how much of the window-width growth is kept: 0 = fixed size, 1 = full growth.
+/// The heading, the search field or sort list when open, and the songs, under the cover.
 fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song, backend: &Backend) {
     let queue = env.queue;
-    let base = egui::TextStyle::Body.resolve(ui.style()).size;
-    let size = base + ((ui.available_width() / 30.0).clamp(base, 2.0 * base) - base) * SCALING;
-    let size = size * env.np_scale;
-    ui.add_space(size * 0.5); // the heading sits close to the cover
+    let size = text_size(ui, env.np_scale);
     let album = current.tags.iter().find(|(k, _)| k == "Album").map(|(_, v)| v.as_str()).unwrap_or("");
-    ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(RichText::new(album).size(size * 1.2).strong()).truncate());
-        ui.add(
-            egui::Label::new(RichText::new(current.artist.clone().unwrap_or_default()).size(size * 0.85).weak())
-                .truncate(),
-        );
-    });
+    heading(ui, size, album, current.artist.as_deref().unwrap_or(""));
     ui.add_space(size * 1.15);
 
     let playing = current.place.map(|p| p.pos as usize);
@@ -179,14 +152,17 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song,
         || Some(Target::Song(current.file.clone())),
     );
 
-    let list = keys.scroll(VirtualList::new(visible.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false)));
+    // The songs are a little smaller than the heading above them.
+    let song_size = size * LIST_TEXT;
+    let list =
+        keys.scroll(VirtualList::new(visible.len()).row_height(song_size * 2.0).scrollable(|s| s.auto_shrink(false)));
     let cursor = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
     list.show(ui, |ui, i| {
         let song = visible[i];
         let s = &queue[song];
         let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
         let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-        if row(ui, size, song + 1, &title, &len, playing == Some(song), cursor == Some(i)) {
+        if row(ui, song_size, song + 1, &title, &len, playing == Some(song), cursor == Some(i)) {
             backend.send(Cmd::PlayPos(song as u32));
         }
     });

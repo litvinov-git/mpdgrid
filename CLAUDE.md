@@ -26,15 +26,15 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 - **Now playing**: the playing album's cover and the **queue** (not a stored playlist). Sort (`s`), fuzzy search (`f`).
 - **Playbar** at the bottom of everything: progress line (the bar's top edge, click/drag to seek), prev/play-pause/next,
   song name, time. Clicking the bar switches the focus.
-- **Options** (`;`): a pane that replaces Now playing, with the cover and details of the highlighted album or song (or the
-  playing one when nothing is highlighted) and: `A` add to a stored playlist (pick 1 to 9), `Q` queue, `N` new playlist.
+- **Options** (`;`): a pane that replaces Now playing, with the cover, the options (on top) and a list of the item's details
+  (every tag, length, added, path) for the highlighted album or song (or the playing one when nothing is highlighted): `A` add to a stored playlist (pick 1 to 9), `Q` queue, `N` new playlist.
 - **Keybinds list** (`?`), a FastFrame command palette.
 
 ### Layout model: view, focus, active
 - `View` (`v`): `Split` (Now playing left or top, albums the rest) or `Single` (one page). Remembered.
 - `Focus` (Tab): which page the keys act on; in the single view also the page shown.
-- `active`: whether the focus is shown. **Esc** closes what is open, then turns it off; a move key, Tab, `f`, `s`, `;` or the
-  pointer entering the other pane turns it on. With a song absent only the albums exist.
+- `active`: whether the focus is shown. **Esc** closes what is open, then turns it off; a move key, Tab, `f`, `s` or `;` turns it
+  on. (The focus does not follow the pointer; that was removed on purpose.) With a song absent only the albums exist.
 
 ### Keys
 Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
@@ -83,8 +83,6 @@ pages/options: Options state machine + the pane
   `hyprctl dispatch exec` syntax and `sendshortcut` do not work on 0.57).
 - Keys: `hyprctl dispatch 'hl.dsp.send_shortcut({ mods = "", key = "semicolon", window = "class:mpdgrid" })'` (`SHIFT` for `?`:
   `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
-- Pointer: `hl.dsp.cursor.move({ x, y })` moves the cursor but does **not** produce pointer motion in the app, so pointer-based
-  focus cannot be tested this way.
 - State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
 - Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
 - Sequence pitfalls: Tab with the focus off only turns it back on (it does not switch pages); two Tabs return to the albums.
@@ -111,8 +109,7 @@ pages/options: Options state machine + the pane
   and comments); its "What next" mentions keybinds and Android.
 - Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
   playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
-- Not verified by hand: the pointer-follows-focus behaviour, mouse clicks on option tiles, the options pane in the single view with
-  no song playing.
+- Not verified by hand: mouse clicks on option tiles, the options pane in the single view with no song playing.
 - Ideas the user mentioned or that were discussed: MPRIS / media keys (`fastframe-now-playing`), an Android build, custom desktop
   icon, grid filling the window height with whole rows.
 
