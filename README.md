@@ -12,7 +12,6 @@ Split view (above) or one page at a time (`v`); the layout follows the shape and
 | **Sorting (`s`)** | **Keybinds (`?`)** |
 | ![The sort keys above the album grid](screenshots/sort.jpg) | ![The list of keybinds next to the grid](screenshots/keys.jpg) |
 
-### Window sizes
 <p>
   <img src="screenshots/small-single.jpg" width="25%" alt="A small narrow window showing Now playing alone">
 </p>
