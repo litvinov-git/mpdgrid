@@ -16,7 +16,7 @@ a silent test MPD. These are numbers for this app on this machine, not for the t
 | --- | --- | --- | --- |
 | Window appears | **fastest** | slowest | middle |
 | Memory | low | highest | low |
-| Idle CPU | highest (fixable, see below) | very low | very low |
+| Idle CPU, paused | very low (fixed since, see below) | very low | very low |
 | First run with no thumbnails | **cheapest** | most CPU | middle |
 | Large libraries (startup) | fine | fine | fine |
 | Code | most lines | fewest lines | middle |
@@ -43,7 +43,8 @@ In an off-screen `sway` session at 1920×1080, app zoom 1.2, 128 albums. Medians
 | Idle GPU, playing | 1.4% | 0.8% | 0.9% |
 
 egui's idle cost comes from `main` asking for a repaint on every 300 ms poll, even when nothing changed. It is a property of
-this app's code, not of egui, and has not been fixed there.
+this app's code, not of egui. **Fixed on `main` since these tables were made:** re-measured, stopped and paused are now
+0.02% CPU and no GPU (from 0.47% and 1.4%); playing is unchanged, because the progress line moves.
 
 ### First run (empty cache directory)
 The cache directory holds the thumbnails and also the GPU driver's shader cache.

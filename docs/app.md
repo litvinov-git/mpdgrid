@@ -14,7 +14,7 @@ It implements `eframe::App`.
 | `albums`, `np` | The two pages' state (`albums::State`, `now_playing::State`). |
 | `options` | `Some(Options)` while the options pane is open. |
 | `keys` | The configured single-character keybinds. |
-| `help` | The keybinds list is open. |
+| `help` | The keybinds pane is open (`pages/help.md`). |
 
 ## One frame (`ui`)
 1. `scrolling.apply` (FastFrame's wheel/touchpad tuning) and `remember_zoom` (saves Ctrl +/- unless the config sets a scale).
@@ -26,11 +26,11 @@ It implements `eframe::App`.
 5. The playbar (bottom panel, no margin, no separator: its progress line is its top edge).
 6. `pages`: lays out the page(s) and returns what a click on an option chose.
 7. Carry out a chosen option; if a page answered an options request, open the options pane (`Options::new(target)`);
-   draw the keybinds list.
+   (the keybinds pane is drawn with the pages).
 
 ## Key routing (`on_event`)
 In this order, first match wins:
-1. The keybinds list is open: only the help key (closes it).
+1. The keybinds pane is open: only the help key and Esc (they close it).
 2. Options are open: every key goes to `Options::handle` (a letter, Esc, the options key); a chosen action runs.
 3. Move keys: the arrow keys and Enter, plus the configured `up/down/left/right` letters (not while a prompt takes
    letters). They go to the focused page's `Prompt::nav`; with the focus off they only turn it back on (Enter does nothing).

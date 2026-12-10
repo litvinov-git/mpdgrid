@@ -1,15 +1,16 @@
 pub mod albums;
+pub mod help;
 pub mod now_playing;
 pub mod options;
 pub mod prompt;
-pub mod tiles;
+pub mod widgets;
 
 use crate::{
     covers::{Cover, Covers},
     library::Album,
+    player::Track,
 };
 use egui::{Align2, Color32, FontId, Rect, RichText, Ui, text::LayoutJob, vec2};
-use mpd::Song;
 
 /// How much bigger the song rows are when Now playing is wide (cover left, songs right): the column is tall and has room.
 pub const WIDE_LIST: f32 = 1.25;
@@ -20,7 +21,7 @@ pub const LIST_TEXT: f32 = 0.92;
 /// What the pages work from: the library, the queue, the stored playlists and what is playing.
 pub struct Env<'a> {
     pub albums: &'a [Album],
-    pub queue: &'a [Song],
+    pub queue: &'a [Track],
     pub playlists: &'a [String],
     /// The queue position of the song that is playing.
     pub playing: Option<usize>,
@@ -30,13 +31,13 @@ pub struct Env<'a> {
 
 impl Env<'_> {
     /// The song that is playing.
-    pub fn current(&self) -> Option<&Song> {
+    pub fn current(&self) -> Option<&Track> {
         self.playing.and_then(|p| self.queue.get(p))
     }
 }
 
 /// Paints an empty placeholder where a cover would be.
-pub fn paint_placeholder(ui: &Ui, rect: Rect) {
+fn paint_placeholder(ui: &Ui, rect: Rect) {
     ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
 }
 
@@ -57,24 +58,21 @@ pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
     ui.painter().galley(at, galley, color);
 }
 
-/// Draws a cover texture centred in `rect`, keeping its aspect ratio.
-pub fn paint_cover(ui: &mut Ui, rect: Rect, tex: &egui::TextureHandle) {
-    ui.put(rect, egui::Image::new(tex).fit_to_exact_size(rect.size()));
-}
-
-/// A keycap for a typed character, such as `f` or `?` (`shift` adds Shift), when egui knows the key.
-pub fn shortcut(key: &str, shift: bool) -> Option<egui::KeyboardShortcut> {
-    let key = egui::Key::from_name(&key.to_uppercase())?;
-    Some(egui::KeyboardShortcut::new(if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE }, key))
+/// Draws a cover texture centred in `rect`, keeping its aspect ratio, or the placeholder while there is none.
+pub fn paint_cover(ui: &mut Ui, rect: Rect, tex: Option<egui::TextureHandle>) {
+    match tex {
+        Some(tex) => {
+            ui.put(rect, egui::Image::new(&tex).fit_to_exact_size(rect.size()));
+        }
+        None => paint_placeholder(ui, rect),
+    }
 }
 
 /// A square cover (or a placeholder until it has loaded), `side` points wide.
 pub fn draw_cover(ui: &mut Ui, cover: &crate::covers::Cover, side: f32, covers: &mut crate::covers::Covers) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
-    match covers.get(ui.ctx(), cover, 1024) {
-        Some(tex) => paint_cover(ui, rect, &tex),
-        None => paint_placeholder(ui, rect),
-    }
+    let tex = covers.get(ui.ctx(), cover, 1024);
+    paint_cover(ui, rect, tex);
 }
 
 /// How much of the growth of the text with the width of its column is kept (0 = a fixed size, 1 = full growth).
@@ -92,7 +90,9 @@ pub fn heading(ui: &mut Ui, size: f32, title: &str, subtitle: &str) {
     ui.add_space(size * 0.5);
     ui.vertical_centered(|ui| {
         ui.add(egui::Label::new(RichText::new(title).size(size * 1.2).strong()).truncate());
-        ui.add(egui::Label::new(RichText::new(subtitle).size(size * 0.85).weak()).truncate());
+        if !subtitle.is_empty() {
+            ui.add(egui::Label::new(RichText::new(subtitle).size(size * 0.85).weak()).truncate());
+        }
     });
 }
 

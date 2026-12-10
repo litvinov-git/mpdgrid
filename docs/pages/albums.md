@@ -4,7 +4,7 @@ The album grid.
 
 ## State
 `State { prompt: Prompt, sort, reverse, seed }`. `handle(event, keys)` passes an event to the prompt and applies a sort letter
-(`a`, `t`, `y`, `n`, `r`; `f` flips). `pick` and `toggle_reverse` close the sort list; picking `Random` reshuffles.
+(`a`, `t`, `y`, `n`, `r`; `f` flips). `pick` and `toggle_reverse` close the sort list; `pick` also undoes the flip, and picking `Random` reshuffles.
 
 ## `show(ui, state, focused, env, covers, backend)`
 1. The search field and the sort list, drawn above the grid only while open (`Prompt::field`, `Prompt::sort_list`).

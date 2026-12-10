@@ -2,10 +2,10 @@
 //! items and driven by single keys.
 
 use super::options::Target;
-use super::tiles::{Tile, tile_height, tiles_in};
+use super::widgets::{Entry, field, guide};
 use crate::{config::Keys, view::Nav};
-use egui::{Align, Event, Id, Key, Sense, Ui, vec2};
-use fastframe_ui::{Input, VirtualList, input_styles};
+use egui::{Align, Event, Id, Key, Ui};
+use fastframe_ui::{Input, VirtualList};
 
 /// Which prompt is open above the list.
 #[derive(Clone, Copy, PartialEq)]
@@ -114,7 +114,6 @@ impl Prompt {
             }
             (Mode::Idle, Event::Text(t)) if *t == keys.sort => {
                 self.mode = Mode::Sort;
-                self.focus = true;
             }
             (Mode::Search, _) if pressed(Key::Escape) => self.close_search(),
             (Mode::Sort, Event::Text(t)) if t.chars().count() == 1 => {
@@ -142,41 +141,24 @@ impl Prompt {
     }
 
     /// The search field, above the list, while searching.
-    pub fn field(&mut self, ui: &mut Ui, placeholder: &str, salt: &str) {
+    pub fn search_field(&mut self, ui: &mut Ui, salt: &str) {
         if self.mode != Mode::Search {
             return;
         }
         let id = Id::unique(("search", salt));
-        let typed = Input::search(&mut self.query)
-            .id(id)
-            .style(&input_styles::Inline)
-            .placeholder(placeholder)
-            .width(ui.available_width())
-            .show(ui);
-        if typed.response.changed() {
+        if field(ui, Input::search(&mut self.query), id, &mut self.focus).changed() {
             self.selected = 0;
             self.top = true;
-        }
-        if std::mem::take(&mut self.focus) {
-            Input::focus(ui.ctx(), id);
         }
         ui.add_space(4.0);
     }
 
-    /// The "Sort by:" line and the tiles, while sorting. Returns the tile that was clicked.
-    pub fn sort_list(&mut self, ui: &mut Ui, salt: &str, tiles: &[Tile]) -> Option<usize> {
+    /// The sort guide, above the list, while sorting. Returns the entry that was clicked.
+    pub fn sort_list(&mut self, ui: &mut Ui, entries: &[Entry]) -> Option<usize> {
         if self.mode != Mode::Sort {
             return None;
         }
-        let id = Id::unique(("sort", salt));
-        let mut line = String::from("Sort by:");
-        Input::new(&mut line).id(id).readonly(true).style(&input_styles::Inline).width(ui.available_width()).show(ui);
-        if std::mem::take(&mut self.focus) {
-            Input::focus(ui.ctx(), id);
-        }
-        let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(vec2(width, tile_height(width, tiles.len())), Sense::hover());
-        let chosen = tiles_in(ui, rect, tiles, true);
+        let chosen = guide(ui, entries);
         ui.add_space(4.0);
         chosen
     }

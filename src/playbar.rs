@@ -2,19 +2,17 @@
 //! Clicking the song name opens / closes the Now playing page.
 
 use crate::{
-    backend::{Backend, Cmd},
+    backend::Backend,
     pages::{fmt_time, paint_text},
+    player::{Cmd, Playback, Status, Track},
 };
 use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
 use fastframe_ui::Slider;
-use mpd::{Song, State as Play, Status};
 
 /// The height of the row of controls.
 const ROW_H: f32 = 36.0;
 /// The width kept for the time on the right.
 const TIME_W: f32 = 110.0;
-/// How far the song name is nudged up so it looks centred next to the icons.
-const NAME_LIFT: f32 = 2.0;
 
 /// The playbar's own state.
 #[derive(Default)]
@@ -24,25 +22,27 @@ pub struct State {
 }
 
 /// Returns true when the song name was clicked.
-pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Song, backend: &Backend) -> bool {
-    let total = status.duration.map_or(0.0, |d| d.as_secs_f32());
-    let elapsed = status.elapsed.map_or(0.0, |d| d.as_secs_f32());
+pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Track, backend: &Backend) -> bool {
+    let total = status.duration.as_secs_f32();
+    let elapsed = status.elapsed.as_secs_f32();
     let pos = st.drag.unwrap_or(elapsed);
 
-    // The progress line is the bar's top edge, across the whole width; the controls sit below it.
+    // The progress line is the bar's top edge, across the whole width; the controls sit right below it.
+    ui.spacing_mut().item_spacing.y = 0.0;
     progress(ui, st, pos, total, backend);
 
     let mut open = false;
-    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 2 }).show(ui, |ui| {
         ui.horizontal(|ui| {
-            if icon_button(ui, Icon::Prev, false).on_hover_text("Previous").clicked() {
+            if icon_button(ui, Icon::Prev).on_hover_text("Previous").clicked() {
                 backend.send(Cmd::Prev);
             }
-            let (icon, tip) = if status.state == Play::Play { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
-            if icon_button(ui, icon, true).on_hover_text(tip).clicked() {
+            let (icon, tip) =
+                if status.playback == Playback::Playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+            if icon_button(ui, icon).on_hover_text(tip).clicked() {
                 backend.send(Cmd::Toggle);
             }
-            if icon_button(ui, Icon::Next, false).on_hover_text("Next").clicked() {
+            if icon_button(ui, Icon::Next).on_hover_text("Next").clicked() {
                 backend.send(Cmd::Next);
             }
             ui.add_space(8.0);
@@ -67,14 +67,16 @@ fn progress(ui: &mut Ui, st: &mut State, pos: f32, total: f32, backend: &Backend
     let lift = (metrics.track - metrics.bar) / 2.0;
     let width = ui.available_width();
     let origin = ui.cursor().min;
-    // Only the part of the slider below the edge is kept in the layout; the rest overlaps what is above.
-    ui.allocate_space(vec2(width, metrics.track - lift));
+    // Only the bar itself is kept in the layout; the rest of the slider overlaps what is above and below.
+    ui.allocate_space(vec2(width, metrics.bar));
     let area = Rect::from_min_size(origin - vec2(0.0, lift), vec2(width, metrics.track));
     // A child that reserves no room in the bar, so the overlap does not make the bar taller. It is drawn on top of the
     // pages (their layer comes later), so the thumb is not cut off where it rises above the edge.
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("seek"));
     let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(area));
-    child.set_clip_rect(area);
+    // Clipped to where the thumb shows, so the slider takes no more of the buttons' clicks than it has to.
+    let reach = (metrics.thumb - metrics.bar) / 2.0;
+    child.set_clip_rect(area.with_max_y(origin.y + metrics.bar + reach));
     // Click or drag to seek; the seek is sent once the pointer is let go.
     let mut value = pos.min(total);
     let slider = Slider::new(&mut value, 0.0..=total.max(1.0))
@@ -98,17 +100,15 @@ fn name(ui: &mut Ui, text: &str, w: f32) -> bool {
     let resp = ui.allocate_response(vec2(w, ROW_H), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let color = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
     let size = TextStyle::Body.resolve(ui.style()).size * 1.2;
-    // The line box sits low next to the icons, so nudge the text up to look centred.
-    paint_text(ui, resp.rect.shrink2(vec2(8.0, 0.0)).translate(vec2(0.0, -NAME_LIFT)), text, size, color);
+    paint_text(ui, resp.rect.shrink2(vec2(8.0, 0.0)), text, size, color);
     resp.clicked()
 }
 
 /// "Title — Artist", or just the title (the file name without a title tag).
-fn song_name(s: &Song) -> String {
-    let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
+fn song_name(s: &Track) -> String {
     match &s.artist {
-        Some(a) => format!("{title} — {a}"),
-        None => title,
+        Some(a) => format!("{} — {a}", s.name()),
+        None => s.name().to_string(),
     }
 }
 
@@ -121,19 +121,16 @@ enum Icon {
     Next,
 }
 
-/// Square icon button drawn with shapes, so it needs no icon font. `filled` is the main (play/pause) button.
-fn icon_button(ui: &mut Ui, icon: Icon, filled: bool) -> egui::Response {
+/// Square icon button drawn with shapes, so it needs no icon font.
+fn icon_button(ui: &mut Ui, icon: Icon) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ROW_H, ROW_H), Sense::click());
     let v = ui.visuals();
-    let (bg, fg) = match (filled, resp.hovered()) {
-        (true, false) => (Some(v.text_color()), v.window_fill),
-        (true, true) => (Some(v.strong_text_color()), v.window_fill),
-        (false, true) => (Some(v.widgets.hovered.bg_fill), v.strong_text_color()),
-        (false, false) => (None, v.text_color()),
+    let fg = if resp.hovered() {
+        ui.painter().rect_filled(rect, 0.0, v.widgets.hovered.bg_fill);
+        v.strong_text_color()
+    } else {
+        v.text_color()
     };
-    if let Some(bg) = bg {
-        ui.painter().rect_filled(rect, 0.0, bg);
-    }
     paint_icon(ui, rect, icon, fg);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

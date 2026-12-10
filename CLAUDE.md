@@ -4,7 +4,8 @@ A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui +
 TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
 
 Read this file first, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
-`ROADMAP.md` says what comes next: now fonts/cosmetics and playerctl (MPRIS), next playlists, later other backends.
+`ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
+Only this egui version is developed; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares the three).
 
 ## Build, run, test
 ```sh
@@ -15,7 +16,7 @@ cargo clippy --release         # keep it at zero warnings
 cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ```
 - Needs Rust 1.98+ (FastFrame). FastFrame is not on crates.io: git dependencies pinned to tag `v0.20.0`
-  (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`).
+  (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`, `-now-playing`).
 - `~/.local/bin/mpdgrid` is a symlink to the release binary and `~/.local/share/applications/mpdgrid.desktop` launches it
   (both outside the repo). A rebuild is enough; restart the app to see it.
 - Files: config `~/.config/mpdgrid/config.toml` (created on first run, commented), state `~/.local/state/mpdgrid/state.toml`
@@ -29,7 +30,8 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
   song name, time. Clicking the bar switches the focus.
 - **Options** (`;`): a pane that replaces Now playing, with the cover, the options (on top) and a list of the item's details
   (every tag, length, added, path) for the highlighted album or song (or the playing one when nothing is highlighted): `A` add to a stored playlist (pick 1 to 9), `Q` queue, `N` new playlist.
-- **Keybinds list** (`?`), a FastFrame command palette.
+- **Keybinds list** (`?`), a pane that replaces Now playing, laid out like the options pane.
+- **Media controls** (MPRIS): `playerctl`, media keys and panels see and control the player, also while the window is hidden.
 
 ### Layout model: view, focus, active
 - `View` (`v`): `Split` (Now playing left or top, albums the rest) or `Single` (one page). Remembered.
@@ -48,12 +50,16 @@ Enter/Esc act; letters type.
 ```
 main.rs ── cli, config ── eframe::run_native ── app::App
 App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) ──► playbar + pages ──► options
-backend: worker thread (polls MPD, runs Cmds) ◄── Cmd channel ── UI      covers: loader threads + disk cache
-pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight) and pages/tiles
+backend: worker thread (polls a Source, runs Cmds, serves mpris::Media) ◄── Cmd channel ── UI
+backend/mpd.rs: the Source for MPD          player.rs: Track, Status, Cmd      covers: loader threads + disk cache
+pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight)
+pages/widgets: the key guide and the two-column list, shared by sort, options and keybinds (pages/help)
 pages/options: Options state machine + the pane
 ```
 - The UI never blocks on the network: `Backend` publishes `Shared` (albums, queue, status, playlists, error) and takes `Cmd`s.
-- `library::load` runs once per connection: albums are **folders** (tags of each folder's first file). Not refreshed live.
+- **Only `backend/mpd.rs` knows MPD.** Everything else uses `player.rs`; do not let the `mpd` crate back out.
+- A repaint is asked for only when something changed; keep it that way (an idle player must not redraw).
+- The library is loaded once per connection: albums are **folders** (tags of each folder's first file). Not refreshed live.
 - Both pages hold a `Prompt`, so search/sort/move behave the same; a page answers an options request with a `Target`; the app
   owns the open `Options` (so the pane can replace Now playing).
 - Covers: `covers::Covers::get` returns a texture or queues a LIFO job (4 workers); thumbnails cached on disk.
@@ -61,7 +67,7 @@ pages/options: Options state machine + the pane
 ## Conventions
 - Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `cargo fmt`.
 - Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
-  Input, Kbd, DescriptionList, Command/CommandDialog, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
+  Input, Kbd, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
 - Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
 - Update `docs/<file>.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
@@ -97,8 +103,8 @@ pages/options: Options state machine + the pane
   parent. Side/top panels have 8x2 inner margins, central panels 8x8. Negative `add_space` is ignored.
 - **FastFrame**: `VirtualList::grid` has one gap for rows and columns and left-aligns cells; `Slider` track is 24 pt, bar 6 pt;
   `Command`'s fuzzy matcher is private (we use `nucleo-matcher`); keycap text colour is the theme's muted colour.
-- **mpd crate**: `listall` returns only paths; paths must be wrapped in `Song` (`library::at`); no `readpicture` (raw TCP in
-  `covers::binary`); `shift` moves by position or id; `pl_push` creates a playlist.
+- **mpd crate**: `listall` returns only paths; paths must be wrapped in `Song` (`backend/mpd.rs: at`); no `readpicture` (raw
+  TCP in `binary` there); `shift` moves by position or id; `pl_push` creates a playlist.
 - **Startup**: poll MPD status *before* waiting for commands; cover thumbnails are cached on disk; `fastframe_text::detect()`
   costs about 1.5 ms. First window about 110 to 120 ms with a warm cache.
 - NVIDIA user-space libraries get loaded by libglvnd even with the card off (about 70 MB resident, 15 MB private); private memory of
@@ -110,11 +116,11 @@ pages/options: Options state machine + the pane
   and comments); its "What next" mentions keybinds and Android.
 - Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
   playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
-- Not verified by hand: mouse clicks on option tiles, the options pane in the single view with no song playing.
-- Planned and wished-for work (MPRIS / media keys, playlists, other backends, an Android build, a desktop icon, whole rows in the
+- Not verified by hand: mouse clicks on key guide entries, the options pane in the single view with no song playing.
+- Planned and wished-for work (playlists, other backends, an Android build, a desktop icon, whole rows in the
   grid) is in `ROADMAP.md`.
 
 ## History (newest first, see `git log`)
 Options pane, focus/view model, search/sort/options keys, FastFrame components, glow renderer, CLI, README and desktop file. The
-last work (a refactor into `Prompt::frame`/`Env`/`Target::files`, module split `prompt`/`options`/`tiles`, rustfmt, doc comments,
+last work (a refactor into `Prompt::frame`/`Env`/`Target::files`, module split `prompt`/`options`/`widgets`, rustfmt, doc comments,
 `docs/`, this file) may be uncommitted: check `git status`.

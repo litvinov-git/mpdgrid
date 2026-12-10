@@ -1,18 +1,18 @@
 use crate::{
-    backend::{Backend, Cmd},
+    backend::{self, Backend},
     config::{Config, Keys},
     covers::Covers,
     pages::{
-        Env, albums, now_playing,
+        Env, albums, help, now_playing,
         options::{self, Options, Step},
         prompt::Prompt,
     },
     playbar,
+    player::{Cmd, Track},
     state::{self, State},
     view::{Focus, Nav, View},
 };
 use egui::{Event, Key};
-use fastframe_ui::{Command, CommandDialog, CommandItem};
 
 /// The application: the player connection, the two pages, the options pane and everything the keys and the layout
 /// depend on (the focus, the view, the keybinds).
@@ -35,7 +35,7 @@ pub struct App {
     /// The options of an item, open: they take the place of Now playing.
     options: Option<Options>,
     keys: Keys,
-    /// The keybinds list is open.
+    /// The keybinds list is open: it takes Now playing's place, like the options.
     help: bool,
     playbar: playbar::State,
     now_playing_scale: f32,
@@ -52,7 +52,7 @@ impl App {
     pub fn new(backend: Backend, cfg: &Config, state: State, zoom: f32) -> Self {
         Self {
             backend,
-            covers: Covers::new(cfg.mpd_addr.clone()),
+            covers: Covers::new(backend::art(cfg)),
             view: state.view.unwrap_or(View::Split),
             focus: Focus::Albums,
             active: true,
@@ -98,7 +98,7 @@ impl App {
         let text = if let Event::Text(t) = event { Some(t.as_str()) } else { None };
         let pressed = |key: Key| matches!(event, Event::Key { key: pressed, pressed: true, .. } if *pressed == key);
         if self.help {
-            if text == Some(k.help.as_str()) {
+            if text == Some(k.help.as_str()) || pressed(Key::Escape) {
                 self.help = false;
             }
             return;
@@ -193,7 +193,7 @@ impl eframe::App for App {
             let s = self.backend.shared.lock().unwrap();
             (s.albums.clone(), s.queue.clone(), s.status.clone(), s.error.clone(), s.playlists.clone())
         };
-        let playing = status.as_ref().and_then(|s| s.song).map(|p| p.pos as usize);
+        let playing = status.as_ref().and_then(|s| s.song);
         let current = playing.and_then(|p| queue.get(p));
         let two_pages = current.is_some();
         self.switch_focus(two_pages);
@@ -224,6 +224,9 @@ impl eframe::App for App {
 
         let chosen = self.pages(ui, &env, current, focus, error.as_deref());
 
+        if std::mem::take(&mut self.albums.played) {
+            self.np.reset_sort();
+        }
         // A click on an option; a page that was asked for options says which item they are for.
         if let (Some(action), Some(options)) = (chosen, &self.options) {
             action.run(&options.target, &albums, &self.backend);
@@ -233,7 +236,6 @@ impl eframe::App for App {
             self.options = Some(Options::new(target));
             ui.ctx().request_repaint();
         }
-        self.keybinds(ui.ctx());
     }
 }
 
@@ -264,39 +266,47 @@ impl App {
         self.tab = 0;
     }
 
-    /// The keys of this frame. The arrow keys, the options key and, while options are open, the typed keys are ours: no
-    /// widget under them (the search field, say) should see them. The keybinds list, when open, uses the keys itself.
+    /// The keys of this frame. The arrow keys, the options key and, while the options or the keybinds are open, the typed
+    /// keys are ours: no widget under them (the search field, say) should see them.
     fn input(&mut self, ui: &egui::Ui, env: &Env, two_pages: bool) {
         for event in &ui.input(|i| i.events.clone()) {
             self.on_event(event, env, two_pages);
         }
-        if !self.help {
-            let (options, swallow) =
-                (self.keys.options.clone(), self.options.as_ref().is_some_and(Options::swallows_keys));
-            let ours = |e: &Event| match e {
-                Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. } => true,
-                Event::Text(t) => *t == options || swallow,
-                Event::Key { key, .. } => swallow && *key != Key::Escape,
-                _ => false,
-            };
-            ui.input_mut(|i| i.events.retain(|e| !ours(e)));
-        }
+        let options = self.keys.options.clone();
+        let swallow = self.help || self.options.as_ref().is_some_and(Options::swallows_keys);
+        let ours = |e: &Event| match e {
+            Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. } => true,
+            Event::Text(t) => *t == options || swallow,
+            Event::Key { key, .. } => swallow && *key != Key::Escape,
+            _ => false,
+        };
+        ui.input_mut(|i| i.events.retain(|e| !ours(e)));
     }
 
-    /// The page or pages: both side by side, or the one with the focus; the options take Now playing's place, or the
-    /// whole window in the single view. Returns what a click on an option chose.
+    /// The page or pages: both side by side, or the one with the focus; the options and the keybinds take Now playing's
+    /// place, or the whole window in the single view. Returns what a click on an option chose.
     fn pages(
         &mut self,
         ui: &mut egui::Ui,
         env: &Env,
-        current: Option<&mpd::Song>,
+        current: Option<&Track>,
         focus: Focus,
         error: Option<&str>,
     ) -> Option<options::Action> {
         let backend = &self.backend;
         let active = self.active;
-        let options_pane = |ui: &mut egui::Ui, o: &mut Options, covers: &mut Covers| options::show(ui, o, env, covers);
-        let now_playing = |ui: &mut egui::Ui, st: &mut now_playing::State, covers: &mut Covers, song: &mpd::Song| {
+        let (help, keys) = (self.help, &self.keys);
+        // What takes Now playing's place while open.
+        let pane_open = help || self.options.is_some();
+        let pane = |ui: &mut egui::Ui, o: &mut Option<Options>, covers: &mut Covers| match o {
+            _ if help => {
+                help::show(ui, keys, env.np_scale);
+                None
+            }
+            Some(o) => options::show(ui, o, env, covers),
+            None => None,
+        };
+        let now_playing = |ui: &mut egui::Ui, st: &mut now_playing::State, covers: &mut Covers, song: &Track| {
             now_playing::show(ui, st, active && focus == Focus::NowPlaying, env, song, covers, backend)
         };
         let grid = |ui: &mut egui::Ui, st: &mut albums::State, covers: &mut Covers| {
@@ -321,19 +331,21 @@ impl App {
                 };
                 // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
                 let frame = page(ui.style());
-                panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| match &mut self.options {
-                    Some(o) => chosen = options_pane(ui, o, &mut self.covers),
-                    None => now_playing(ui, &mut self.np, &mut self.covers, song),
+                panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
+                    if pane_open {
+                        chosen = pane(ui, &mut self.options, &mut self.covers);
+                    } else {
+                        now_playing(ui, &mut self.np, &mut self.covers, song);
+                    }
                 });
                 egui::CentralPanel::default()
                     .frame(page(ui.style()))
                     .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
             }
-            _ if self.options.is_some() => {
-                let o = self.options.as_mut().unwrap();
+            _ if pane_open => {
                 egui::CentralPanel::default()
                     .frame(page(ui.style()))
-                    .show(ui, |ui| chosen = options_pane(ui, o, &mut self.covers));
+                    .show(ui, |ui| chosen = pane(ui, &mut self.options, &mut self.covers));
             }
             (View::Single, Some(song)) if focus == Focus::NowPlaying => {
                 egui::CentralPanel::default()
@@ -347,37 +359,5 @@ impl App {
             }
         }
         chosen
-    }
-
-    /// The keybinds, as a FastFrame command palette without a search field; Escape or a click outside closes it.
-    fn keybinds(&mut self, ctx: &egui::Context) {
-        use egui::{KeyboardShortcut, Modifiers};
-        let k = &self.keys;
-        let typed = |label: &str, key: &str| match crate::pages::shortcut(key, false) {
-            Some(s) => CommandItem::new(label).shortcut(s),
-            None => CommandItem::new(format!("{label} ({key})")),
-        };
-        let fixed =
-            |label: &str, mods: Modifiers, key: Key| CommandItem::new(label).shortcut(KeyboardShortcut::new(mods, key));
-        let palette = Command::new("keybinds").searchable(false).max_height(460.0).items([
-            typed("Search the albums or the songs", &k.search),
-            typed("Sort the albums or the songs", &k.sort),
-            typed("Options for the highlighted item (or the playing one)", &k.options),
-            typed("Switch the view (split / single)", &k.view),
-            typed("Show this list", &k.help),
-            typed("Up", &k.up),
-            typed("Down", &k.down),
-            typed("Left", &k.left),
-            typed("Right", &k.right),
-            fixed("Play the selected", Modifiers::NONE, Key::Enter),
-            fixed("Play / pause", Modifiers::NONE, Key::Space),
-            fixed("Switch the focus (now playing / albums)", Modifiers::NONE, Key::Tab),
-            fixed("Close, then unfocus", Modifiers::NONE, Key::Escape),
-            fixed("Zoom in", Modifiers::CTRL, Key::Plus),
-            fixed("Zoom out", Modifiers::CTRL, Key::Minus),
-        ]);
-        let mut open = self.help;
-        CommandDialog::new(&mut open).show(ctx, palette);
-        self.help = open;
     }
 }

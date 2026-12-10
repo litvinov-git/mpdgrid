@@ -1,17 +1,16 @@
 //! The options of an item (add to a playlist, queue, new playlist) and the pane that shows them: the pane takes the
 //! place of Now playing and shows the cover and the details of the album or song, with the options below.
 
-use super::tiles::{TILE_H, TILE_W, capitalized, tile_height, tiles_in};
-use super::{Env, LIST_TEXT, cover_page, fmt_time, heading, paint_text, text_size};
+use super::widgets::{GUIDE_TEXT, capitalized, entry, field, guide, list};
+use super::{Env, LIST_TEXT, cover_page, fmt_time, heading, text_size};
 use crate::{
-    backend::{Backend, Cmd},
+    backend::Backend,
     covers::{Cover, Covers},
-    library::Album,
+    library::{self, Album},
+    player::{Cmd, Track},
 };
-use egui::{Event, Id, Key, Rect, Sense, Ui, UiBuilder, vec2};
-use fastframe_ui::{Input, VirtualList, input_styles};
-use mpd::Song;
-use std::path::Path;
+use egui::{Event, Id, Key, Ui};
+use fastframe_ui::Input;
 
 /// What the options of an item can do with it.
 pub enum Action {
@@ -86,17 +85,6 @@ impl Options {
         Self { target, stage: Stage::Menu, name: String::new(), focus: false }
     }
 
-    /// How tall the options are at this step, in a column `width` wide: just room for their tiles (or the name field).
-    pub fn height(&self, width: f32, playlists: &[String]) -> f32 {
-        let inner = width - 2.0 * PAD;
-        let content = match self.stage {
-            Stage::Menu => tile_height(inner, 3),
-            Stage::Playlists => tile_height(inner, playlists.len().clamp(1, 9)),
-            Stage::Name => TILE_H,
-        };
-        content + 2.0 * PAD
-    }
-
     /// Options are open and no text field is: no key should reach a widget behind them.
     pub fn swallows_keys(&self) -> bool {
         self.stage != Stage::Name
@@ -145,12 +133,11 @@ impl Options {
     }
 }
 
-/// The options, centred in `rect`. Returns what a click chose.
-pub fn buttons(ui: &mut Ui, rect: Rect, options: &mut Options, playlists: &[String]) -> Option<Action> {
-    let inner = rect.shrink(PAD);
-    let tile = |key: &str, name: &str| (key.to_string(), name.to_string(), false);
+/// The options of this step as a key guide (or the new playlist's name field). Returns what a click chose.
+fn actions(ui: &mut Ui, options: &mut Options, playlists: &[String]) -> Option<Action> {
+    let menu = || [("a", "add to"), ("q", "queue"), ("n", "new")].map(|(key, name)| entry(key, name, false));
     match options.stage {
-        Stage::Menu => match tiles_in(ui, inner, &[tile("a", "Add to"), tile("q", "Queue"), tile("n", "New")], false) {
+        Stage::Menu => match guide(ui, &menu()) {
             Some(0) => options.stage = Stage::Playlists,
             Some(1) => return Some(Action::Queue),
             Some(2) => {
@@ -159,42 +146,24 @@ pub fn buttons(ui: &mut Ui, rect: Rect, options: &mut Options, playlists: &[Stri
             }
             _ => {}
         },
+        Stage::Playlists if playlists.is_empty() => {
+            ui.vertical_centered(|ui| ui.label(egui::RichText::new("No playlists yet").size(GUIDE_TEXT).weak()));
+        }
         Stage::Playlists => {
-            let rows = (inner.height() / TILE_H).floor().max(1.0) as usize;
-            let cols = ((inner.width() / TILE_W).floor() as usize).max(1);
-            let shown: Vec<_> = playlists
-                .iter()
-                .take(9.min(rows * cols))
-                .enumerate()
-                .map(|(i, p)| ((i + 1).to_string(), p.clone(), false))
-                .collect();
-            if shown.is_empty() {
-                let (font, color) = (egui::TextStyle::Body.resolve(ui.style()), ui.visuals().weak_text_color());
-                ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "No playlists yet", font, color);
-            } else if let Some(i) = tiles_in(ui, inner, &shown, false) {
+            // A playlist's name is shown as it is, not capitalized like the other entries.
+            let shown: Vec<_> =
+                playlists.iter().take(9).enumerate().map(|(i, p)| ((i + 1).to_string(), p.clone(), false)).collect();
+            if let Some(i) = guide(ui, &shown) {
                 return Some(Action::AddTo(playlists[i].clone()));
             }
         }
         Stage::Name => {
-            let id = Id::unique("new-playlist");
-            let field = Rect::from_center_size(inner.center(), vec2(inner.width(), TILE_H));
-            let mut child = ui.new_child(UiBuilder::new().max_rect(field));
-            Input::new(&mut options.name)
-                .id(id)
-                .style(&input_styles::Inline)
-                .placeholder("Playlist name")
-                .width(field.width())
-                .show(&mut child);
-            if std::mem::take(&mut options.focus) {
-                Input::focus(ui.ctx(), id);
-            }
+            let name = Input::new(&mut options.name).placeholder("New playlist name").align(egui::Align::Center);
+            field(ui, name, Id::unique("new-playlist"), &mut options.focus);
         }
     }
     None
 }
-
-/// The space around the options' tiles, in points.
-const PAD: f32 = 4.0;
 
 /// What the pane says about the item: its cover, a title and a subtitle, and labelled details.
 struct Item {
@@ -238,7 +207,7 @@ fn length(secs: f64) -> String {
 }
 
 /// The details of `target`, from the library and the queue.
-fn item(target: &Target, albums: &[Album], queue: &[Song]) -> Item {
+fn item(target: &Target, albums: &[Album], queue: &[Track]) -> Item {
     match target {
         Target::Album(dir) => match albums.iter().find(|a| &a.dir == dir) {
             Some(a) => {
@@ -262,21 +231,17 @@ fn item(target: &Target, albums: &[Album], queue: &[Song]) -> Item {
         },
         Target::Song(file) => {
             let song = queue.iter().enumerate().find(|(_, s)| &s.file == file);
-            let dir = Path::new(file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-            let cover = albums.iter().find(|a| a.dir == dir).map(|a| a.cover.clone()).unwrap_or(Cover {
-                file: None,
-                track: file.clone(),
-                stamp: song.and_then(|(_, s)| s.last_mod.clone()).unwrap_or_default(),
-            });
-            let title = song
-                .and_then(|(_, s)| s.title.clone())
-                .unwrap_or_else(|| file.rsplit('/').next().unwrap_or(file).to_string());
+            // A song that has left the queue is known by its file alone.
+            let alone = Track { file: file.clone(), ..Default::default() };
+            let known = song.map_or(&alone, |(_, s)| s);
+            let cover = library::cover_of(albums, known);
+            let title = known.name().to_string();
             let mut details = vec![];
             if let Some((position, s)) = song {
                 // Every tag the file has (the title and the artist are the heading), then what MPD knows about it.
                 details.extend(rows(s.tags.iter(), &["Title", "Duration", "Time"]));
                 details.push(("Length".to_string(), s.duration.map_or(String::new(), |d| length(d.as_secs_f64()))));
-                details.push(("Modified".to_string(), s.last_mod.as_deref().unwrap_or("").chars().take(10).collect()));
+                details.push(("Modified".to_string(), s.modified.chars().take(10).collect()));
                 details.push(("In the queue".to_string(), format!("{} of {}", position + 1, queue.len())));
             }
             details.push(("Path".to_string(), file.clone()));
@@ -299,32 +264,8 @@ fn details(ui: &mut Ui, item: &Item, options: &mut Options, env: &Env) -> Option
     let size = text_size(ui, env.np_scale);
     heading(ui, size, &item.title, &item.subtitle);
     ui.add_space(size * 0.3);
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), options.height(ui.available_width(), env.playlists)),
-        Sense::hover(),
-    );
-    let chosen = buttons(ui, rect, options, env.playlists);
+    let chosen = actions(ui, options, env.playlists);
     ui.add_space(size * 0.3);
-    info_list(ui, &item.details, size * LIST_TEXT);
+    list(ui, &item.details, size * LIST_TEXT, false);
     chosen
-}
-
-/// The details as rows like the songs of the queue: the name in the first column, the value after it.
-fn info_list(ui: &mut Ui, rows: &[(String, String)], size: f32) {
-    let rows: Vec<_> = rows.iter().filter(|(_, v)| !v.is_empty()).collect();
-    VirtualList::new(rows.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false)).show(ui, |ui, i| {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::hover());
-        let inner = rect.shrink2(vec2(size * 0.6, 0.0));
-        let name_w = size * 8.0;
-        let (name, value) = rows[i];
-        let (weak, text) = (ui.visuals().weak_text_color(), ui.visuals().text_color().gamma_multiply(0.8));
-        paint_text(ui, inner.with_max_x(inner.left() + name_w), name, size, weak);
-        paint_text(
-            ui,
-            Rect::from_min_max(inner.left_top() + vec2(name_w, 0.0), inner.right_bottom()),
-            value,
-            size,
-            text,
-        );
-    });
 }

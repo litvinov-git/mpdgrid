@@ -3,24 +3,25 @@
 
 use super::options::Target;
 use super::prompt::{Mode, Out, Prompt};
-use super::tiles::capitalized;
-use super::{Env, LIST_TEXT, WIDE_LIST, cover_page, fmt_time, heading, paint_text, text_size};
+use super::widgets::{Entry, entry, row, rows, soft};
+use super::{Env, LIST_TEXT, WIDE_LIST, cover_page, fmt_time, heading, text_size};
 use crate::{
-    backend::{Backend, Cmd},
+    backend::Backend,
     config::Keys,
-    covers::{Cover, Covers},
+    covers::Covers,
     library,
+    player::{Cmd, Track},
 };
-use egui::{Event, Sense, Ui, vec2};
-use fastframe_ui::VirtualList;
-use mpd::Song;
+use egui::{Event, Ui};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::Path;
 
-/// The queue page's state: the prompts and the highlight (in `prompt`).
+/// The queue page's state: the prompts and the highlight (in `prompt`), and the last sort used, which the sort guide
+/// underlines. Nothing used yet counts as "number", the order an album is queued in.
 #[derive(Default)]
 pub struct State {
     pub prompt: Prompt,
+    random: bool,
+    flipped: bool,
 }
 
 impl State {
@@ -32,16 +33,34 @@ impl State {
         }
     }
 
+    /// The queue was replaced by an album, which is in number order again.
+    pub fn reset_sort(&mut self) {
+        (self.random, self.flipped) = (false, false);
+    }
+
     /// Feeds one input event: the keys that open the prompts, and the letters of the sort list.
-    pub fn handle(&mut self, event: &Event, keys: &Keys, queue: &[Song], playing: Option<usize>, backend: &Backend) {
-        match self.prompt.handle(event, keys) {
-            Out::Sort(c) => {
-                if reorder(c, queue, playing, backend) {
-                    self.prompt.done_sorting();
-                }
-            }
-            Out::None => {}
+    pub fn handle(&mut self, event: &Event, keys: &Keys, queue: &[Track], playing: Option<usize>, backend: &Backend) {
+        if let Out::Sort(c) = self.prompt.handle(event, keys) {
+            self.sort(c, queue, playing, backend);
         }
+    }
+
+    /// Reorders the queue for a sort letter, remembers it and closes the sort list.
+    fn sort(&mut self, letter: char, queue: &[Track], playing: Option<usize>, backend: &Backend) {
+        if !reorder(letter, queue, playing, backend) {
+            return;
+        }
+        match letter {
+            'f' => self.flipped = !self.flipped,
+            _ => (self.random, self.flipped) = (letter == 'r', false),
+        }
+        self.prompt.done_sorting();
+    }
+
+    /// The sort guide's entries.
+    fn sort_entries(&self) -> Vec<Entry> {
+        let current = [!self.random, self.random, self.flipped];
+        SORTS.iter().zip(current).map(|((key, name), current)| entry(key, name, current)).collect()
     }
 }
 
@@ -50,15 +69,10 @@ const SORTS: [(&str, &str); 3] = [("n", "number"), ("r", "random"), ("f", "flip"
 
 /// Puts the queue in the order a sort letter asks for. The song that is playing keeps playing.
 /// Returns false for a letter that is not a sort.
-fn reorder(letter: char, queue: &[Song], playing: Option<usize>, backend: &Backend) -> bool {
-    let number = |s: &Song, tag: &str| {
-        s.tags
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(tag))
-            .and_then(|(_, v)| v.split('/').next()?.trim().parse::<u32>().ok())
-            .unwrap_or(0)
-    };
-    let mut songs: Vec<&Song> = queue.iter().collect();
+fn reorder(letter: char, queue: &[Track], playing: Option<usize>, backend: &Backend) -> bool {
+    let number =
+        |s: &Track, tag: &str| s.tag(tag).and_then(|v| v.split('/').next()?.trim().parse::<u32>().ok()).unwrap_or(0);
+    let mut songs: Vec<&Track> = queue.iter().collect();
     match letter {
         'n' => songs.sort_by_key(|s| (number(s, "Disc"), number(s, "Track"), s.file.clone())),
         'r' => {
@@ -66,12 +80,12 @@ fn reorder(letter: char, queue: &[Song], playing: Option<usize>, backend: &Backe
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
             songs.sort_by_cached_key(|s| {
                 let mut h = DefaultHasher::new();
-                (seed, s.place.map(|p| p.id.0)).hash(&mut h);
+                (seed, s.id).hash(&mut h);
                 h.finish()
             });
             // What plays now stays first; the others follow in the shuffled order.
             if let Some(i) =
-                playing.and_then(|p| queue.get(p)).and_then(|now| songs.iter().position(|s| s.place == now.place))
+                playing.and_then(|p| queue.get(p)).and_then(|now| songs.iter().position(|s| s.id == now.id))
             {
                 let now = songs.remove(i);
                 songs.insert(0, now);
@@ -80,15 +94,14 @@ fn reorder(letter: char, queue: &[Song], playing: Option<usize>, backend: &Backe
         'f' => songs.reverse(),
         _ => return false,
     }
-    backend.send(Cmd::Order(songs.iter().filter_map(|s| s.place.map(|p| p.id.0)).collect()));
+    backend.send(Cmd::Order(songs.iter().map(|s| s.id).collect()));
     true
 }
 
 /// What a search matches a song against: "title artist album", lowercase.
-fn haystack(s: &Song) -> String {
-    let tag = |key: &str| s.tags.iter().find(|(k, _)| k == key).map_or("", |(_, v)| v.as_str());
-    format!("{} {} {}", s.title.as_deref().unwrap_or(&s.file), s.artist.as_deref().unwrap_or(""), tag("Album"))
-        .to_lowercase()
+fn haystack(s: &Track) -> String {
+    let (artist, album) = (s.artist.as_deref().unwrap_or(""), s.tag("Album").unwrap_or(""));
+    format!("{} {artist} {album}", s.title.as_deref().unwrap_or(&s.file)).to_lowercase()
 }
 
 /// `focused`: the queue has the keyboard, so the highlighted row is marked.
@@ -97,36 +110,29 @@ pub fn show(
     st: &mut State,
     focused: bool,
     env: &Env,
-    current: &Song,
+    current: &Track,
     covers: &mut Covers,
     backend: &Backend,
 ) {
-    let dir = Path::new(&current.file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let cover = env.albums.iter().find(|a| a.dir == dir).map(|a| a.cover.clone()).unwrap_or(Cover {
-        file: None,
-        track: current.file.clone(),
-        stamp: current.last_mod.clone().unwrap_or_default(),
-    });
+    let cover = library::cover_of(env.albums, current);
 
     cover_page(ui, &cover, covers, |ui, wide| tracks(ui, st, focused, env, current, backend, wide));
 }
 
 /// The heading, the search field or sort list when open, and the songs, under the cover.
-fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song, backend: &Backend, wide: bool) {
+fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track, backend: &Backend, wide: bool) {
     let queue = env.queue;
     let size = text_size(ui, env.np_scale);
-    let album = current.tags.iter().find(|(k, _)| k == "Album").map(|(_, v)| v.as_str()).unwrap_or("");
+    let album = current.tag("Album").unwrap_or("");
     heading(ui, size, album, current.artist.as_deref().unwrap_or(""));
     ui.add_space(size * 1.15);
 
-    let playing = current.place.map(|p| p.pos as usize);
+    let playing = env.playing;
     // The search field and the sort list are there only while open, above the songs.
-    st.prompt.field(ui, "Search songs", "queue");
-    let tiles: Vec<_> = SORTS.iter().map(|(key, name)| (key.to_string(), capitalized(name), false)).collect();
-    if let Some(n) = st.prompt.sort_list(ui, "queue", &tiles)
-        && reorder(SORTS[n].0.chars().next().unwrap(), queue, playing, backend)
-    {
-        st.prompt.done_sorting();
+    st.prompt.search_field(ui, "queue");
+    let entries = st.sort_entries();
+    if let Some(n) = st.prompt.sort_list(ui, &entries) {
+        st.sort(SORTS[n].0.chars().next().unwrap(), queue, playing, backend);
     }
     // The rows shown: every song in the queue's order, or the matches of a search, best first.
     let visible: Vec<usize> = if st.prompt.query.trim().is_empty() {
@@ -154,46 +160,30 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song,
 
     // The songs are a little smaller than the heading above them, and much bigger when the pane is wide.
     let song_size = size * LIST_TEXT * if wide { WIDE_LIST } else { 1.0 };
-    let list =
-        keys.scroll(VirtualList::new(visible.len()).row_height(song_size * 2.0).scrollable(|s| s.auto_shrink(false)));
+    let list = keys.scroll(rows(visible.len(), song_size));
     let cursor = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
     list.show(ui, |ui, i| {
         let song = visible[i];
         let s = &queue[song];
-        let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
         let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-        if row(ui, song_size, song + 1, &title, &len, playing == Some(song), cursor == Some(i)) {
+        if song_row(ui, song_size, song + 1, s.name(), &len, playing == Some(song), cursor == Some(i)) {
             backend.send(Cmd::PlayPos(song as u32));
         }
     });
 }
 
-/// A full-width clickable row: number, title (cut to fit), duration at the right.
-fn row(ui: &mut Ui, size: f32, n: usize, title: &str, len: &str, playing: bool, cursor: bool) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::click());
+/// A clickable row of the queue: number, title, duration at the right. The playing song is marked by its background
+/// and a brighter title, the keyboard's by a frame.
+fn song_row(ui: &mut Ui, size: f32, n: usize, title: &str, len: &str, playing: bool, cursor: bool) -> bool {
     let v = ui.visuals();
-    let fill = if playing {
-        Some(v.widgets.active.bg_fill)
-    } else if resp.hovered() {
-        Some(v.widgets.hovered.bg_fill)
-    } else {
-        None
-    };
-    // Softer than full-brightness text; the playing row is marked by its background and a brighter title.
-    let (text, weak) = (if playing { v.text_color() } else { v.text_color().gamma_multiply(0.8) }, v.weak_text_color());
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, 0.0, fill);
-    }
+    let (active, hovered, strong) = (v.widgets.active.bg_fill, v.widgets.hovered.bg_fill, v.strong_text_color());
+    let color = if playing { v.text_color() } else { soft(ui) };
+    let fill = |r: &egui::Response| if playing { Some(active) } else { r.hovered().then_some(hovered) };
+    let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), size * 3.2, fill);
     if cursor {
-        ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, v.strong_text_color()), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(resp.rect, 0.0, egui::Stroke::new(2.0, strong), egui::StrokeKind::Inside);
     }
-    let pad = size * 0.6;
-    let (num_w, len_w) = (size * 2.0, size * 3.2);
-    let inner = rect.shrink2(vec2(pad, 0.0));
-    paint_text(ui, inner.with_max_x(inner.left() + num_w), &n.to_string(), size, weak);
-    let title_rect =
-        egui::Rect::from_min_max(inner.left_top() + vec2(num_w, 0.0), inner.right_bottom() - vec2(len_w, 0.0));
-    paint_text(ui, title_rect, title, size, text);
-    ui.painter().text(inner.right_center(), egui::Align2::RIGHT_CENTER, len, egui::FontId::monospace(size), weak);
+    let (font, weak) = (egui::FontId::monospace(size), ui.visuals().weak_text_color());
+    ui.painter().text(trail.right_center(), egui::Align2::RIGHT_CENTER, len, font, weak);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

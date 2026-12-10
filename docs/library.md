@@ -2,9 +2,8 @@
 
 The album library: one `Album` per folder of the MPD database, how to sort and search them.
 
-## Loading (`load`)
-`listall` returns only file paths, so files are grouped by folder. One `lsinfo` call per folder returns its songs with their
-lengths: the tags of the **first song** name the album, and the lengths add up to the album's `length`: Album (else the folder name), AlbumArtist (else Artist), the year from Date, and the last-modified
+## Building (`album`)
+The backend (`backend/mpd.md`) gives each folder's files, their total length and the first song, whose tags name the album: Album (else the folder name), AlbumArtist (else Artist), the year from Date, and the last-modified
 time (used for "New"). The album also keeps `tags`, the first song's tags that describe the album and not one track
 (genre, composer, label, ...), for the options pane. The cover is the best image in the folder (`find_cover`: `cover`, `folder`, `front` or `album`
 first, else any jpg/png), else the first track's embedded art.
@@ -22,4 +21,4 @@ words are separate patterns). `search(albums, query)` applies it to each album's
 `fuzzy` too.
 
 ## Helpers
-`at(file)` wraps a path in a `Song` (the `mpd` crate only accepts a `Song` as a path argument).
+`cover_of(albums, track)` is a song's cover: its album's, else its own embedded art.

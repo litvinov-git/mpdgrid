@@ -3,7 +3,7 @@
 Where mpdgrid is going, nearest first. Boxes are unchecked until the work is done. `CLAUDE.md` says how the code works today;
 `docs/` has one page per source file.
 
-## Now: fonts, small cosmetic issues, and playerctl
+## Now: fonts and small cosmetic issues
 
 ### Fonts and cosmetics
 The look is mostly settled; what is left is making it consistent and fixing small things.
@@ -25,19 +25,9 @@ The look is mostly settled; what is left is making it consistent and fixing smal
 - [ ] **README.** It still says "~100 ms" (it is about 120 ms) and the repo has grown; re-measure and keep the claims true.
 
 ### playerctl / MPRIS
-Today nothing exposes MPD to the desktop: `playerctl -l` finds no player, so media keys, the panel widget and lock screen do not
-work. MPD itself is not an MPRIS player.
-- [ ] **Decide how.** Two options:
-  1. *Document an external bridge* (`mpDris2` or `mpd-mpris`) and do nothing in the app. Cheapest, works when mpdgrid is closed,
-     but one more daemon to run.
-  2. *Built in*, with `fastframe-now-playing` (already in the FastFrame workspace; MPRIS on Linux). `NowPlaying::start` runs on its
-     own thread; each frame we send it a `State` (playback, position, `Track` with title/artist/album/duration and `art_file`)
-     and read back `Command`s (play/pause, next, previous, seek, volume, raise). Our cover thumbnails already live on disk
-     (`covers.rs`), which is what `art_file` wants. The player only exists while mpdgrid is running, and it would clash with a
-     bridge if both run.
-- [ ] **Spike the built-in one**: map `Backend::shared.status` to `State`, map `Command` to `Cmd`, test with `playerctl status`,
-  `playerctl metadata`, `playerctl play-pause` and the keyboard's media keys. Decide from how it behaves.
-- [ ] Make it a config option (`mpris = true`) so it can be turned off.
+- [x] Built in, with `fastframe-now-playing` (`docs/mpris.md`). Works while mpdgrid is running; for controls while it is
+  closed an external bridge (`mpd-mpris`) would be needed, and would clash with this one.
+- [ ] A config option (`mpris = false`) to turn it off.
 
 ## Next: playlists
 
@@ -59,10 +49,9 @@ Stored playlists are only reachable through the options (add to / new) today. Th
 ## Later: more than one backend
 
 mpdgrid is a client of MPD only. The aim is to talk to other sources through the same interface, so the UI does not care.
-- [ ] **Separate the player from the UI.** `mpd::Song`, `mpd::Status` and `Cmd` leak into `pages/` and `app.rs`; `library.rs` and
-  `covers.rs` speak MPD directly. Define the app's own types (a track, an album, the queue, the status, the commands) and move all
-  MPD code behind them (`backends/mpd.rs`).
-- [ ] **A backend trait** with capabilities, because backends differ: can the queue be reordered, are there stored playlists,
+- [x] **Separate the player from the UI.** The app has its own types (`player.rs`) and MPD is behind a `Source`
+  (`backend/mpd.rs`).
+- [ ] **Capabilities** on `Source`, because backends differ: can the queue be reordered, are there stored playlists,
   does it have a library at all, where do covers come from, can it seek.
 - [ ] **A `backend` setting** in the config (`"mpd"` first) and the connection details per backend.
 - [ ] **A second backend** to prove the interface. Candidates, roughly by effort:

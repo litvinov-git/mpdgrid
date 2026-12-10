@@ -7,8 +7,8 @@ Album covers, loaded in the background so scrolling never waits for the disk or 
 draws a placeholder). Four worker threads (`WORKERS`) take jobs **last-in first-out**, so what just scrolled into view loads
 first. A job (`load`):
 1. the thumbnail on disk (`~/.cache/mpdgrid/covers/<hash>.jpg`), else
-2. the source: an image file in the album folder (`library::find_cover`), else the track's embedded art via MPD
-   `readpicture`, else MPD `albumart`; decoded and downscaled to `size`, then written to the disk cache
+2. the source: an image file in the album folder (`library::find_cover`), else the track's embedded art, which the backend
+   supplies (`Art`); decoded and downscaled to `size`, then written to the disk cache
    (write to a temporary name, then rename).
 
 Finished images come back over a channel and `get` turns them into textures on the UI thread; each worker calls
@@ -20,6 +20,5 @@ Finished images come back over a channel and `get` turns them into textures on t
 - The cache key is a hash of the track, the stamp, the size and the image file's path and modification time. It is not
   stable across Rust versions, which only costs a one-time cache miss.
 - Thumbnail sizes come in 128 px steps (256 to 1024), chosen by the page from the on-screen size and the zoom.
-- `binary` talks to MPD over a raw TCP connection because the `mpd` crate has no `readpicture`. It sets `TCP_NODELAY`, asks
-  for 1 MiB chunks (`binarylimit`) and writes each request in one go: without these, each cover took 1 to 4 seconds.
+- `file(cover, art)` gives the cover as an image file, for the media controls.
 - MPD allows 10 connections by default, hence only 4 workers (plus the backend's).

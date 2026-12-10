@@ -2,14 +2,15 @@
 
 use super::Env;
 use super::options::Target;
+use super::paint_cover;
 use super::prompt::{Mode, Out, Prompt};
-use super::tiles::capitalized;
-use super::{paint_cover, paint_placeholder};
+use super::widgets::entry;
 use crate::{
-    backend::{Backend, Cmd},
+    backend::Backend,
     config::Keys,
     covers::Covers,
     library::{self, Album, Sort},
+    player::Cmd,
 };
 use egui::{Event, RichText, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
@@ -33,12 +34,14 @@ pub struct State {
     reverse: bool,
     /// Picks the order of the random sort.
     seed: u64,
+    /// An album was just played, replacing the queue: taken by the app.
+    pub played: bool,
 }
 
 impl Default for State {
     /// Starts sorted by artist, nothing flipped.
     fn default() -> Self {
-        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0 }
+        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0, played: false }
     }
 }
 
@@ -56,9 +59,10 @@ impl State {
         }
     }
 
-    /// Sorts by `sort` (a random order is shuffled anew each time it is picked) and closes the sort list.
+    /// Sorts by `sort`, unflipped (a random order is shuffled anew each time it is picked), and closes the sort list.
     fn pick(&mut self, sort: Sort) {
         self.sort = sort;
+        self.reverse = false;
         // A new shuffle each time the random order is picked.
         self.seed =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
@@ -78,13 +82,10 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     // The folder of the song that is playing: where the options go when no album is highlighted.
     let playing = env.current().and_then(|s| Path::new(&s.file).parent().map(|p| p.to_string_lossy().into_owned()));
     // The search field and the sort list are there only while open, above the grid.
-    st.prompt.field(ui, "Search albums", "albums");
-    let tiles: Vec<_> = Sort::ALL
-        .iter()
-        .map(|s| (s.key().to_string(), capitalized(s.label()), *s == st.sort))
-        .chain([(FLIP.to_string(), "Flip".to_string(), st.reverse)])
-        .collect();
-    if let Some(n) = st.prompt.sort_list(ui, "albums", &tiles) {
+    st.prompt.search_field(ui, "albums");
+    let sorts = Sort::ALL.iter().map(|s| entry(&s.key().to_string(), s.label(), *s == st.sort));
+    let entries: Vec<_> = sorts.chain([entry(FLIP, "flip", st.reverse)]).collect();
+    if let Some(n) = st.prompt.sort_list(ui, &entries) {
         match Sort::ALL.get(n) {
             Some(sort) => st.pick(*sort),
             None => st.toggle_reverse(),
@@ -114,6 +115,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
         && let Some(album) = list.get(selected)
     {
         backend.send(Cmd::PlayAlbum(album.files.clone()));
+        st.played = true;
         if st.prompt.close_after_play() {
             return;
         }
@@ -129,6 +131,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     grid.show(ui, |ui, i| {
         if cell(ui, list[i], side, highlighted == Some(i), covers) {
             backend.send(Cmd::PlayAlbum(list[i].files.clone()));
+            st.played = true;
         }
     });
 }
@@ -136,10 +139,8 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
 /// A cover with the album name and the artist under it, filling the cell the grid gives it.
 fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-    match covers.get(ui.ctx(), &a.cover, thumb_px(ui, side)) {
-        Some(tex) => paint_cover(ui, rect, &tex),
-        None => paint_placeholder(ui, rect),
-    }
+    let tex = covers.get(ui.ctx(), &a.cover, thumb_px(ui, side));
+    paint_cover(ui, rect, tex);
     if highlighted {
         ui.painter().rect_stroke(
             rect,

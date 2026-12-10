@@ -9,14 +9,13 @@ The options of an item (add to a stored playlist, queue it, start a new playlist
   (1 to 9 pick a stored playlist), `Name` (a text field; Enter creates). `handle(event, close_key, playlists)` returns a
   `Step` (`Stay`, `Close` or `Do(action)`); Esc and the options key step back or close. `swallows_keys()` is true while no
   text field is open (the app then hides the typed keys from other widgets).
-- `buttons(ui, rect, options, playlists)`: draws the current stage as tiles (packed and centred) and returns what a click chose.
+- `actions(ui, inset, options, playlists)`: the current stage as a key guide (`widgets.md`), or the new playlist's name field;
+  returns what a click chose.
 
 ## The pane (`show`)
 Replaces Now playing (or, in the single view, the whole window). It is laid out with the same `cover_page`, `text_size` and
 `heading` as Now playing, so the cover and the title are exactly the same size and place. In the column: the title and
-subtitle, the **options** (on top, as tight as their tiles: `Options::height`) and under them the **details as a list**
-like the songs of the queue (`info_list`: a `VirtualList` of rows with the name in the first column and the value after it,
-in the songs' text size, `LIST_TEXT`).
+subtitle, the **actions** and under them the **details** (`widgets::list`, in the songs' text size, `LIST_TEXT`).
 - Album: artist, then the tags of its first song that describe the album (genre, composer, date, audio format, label, ...),
   the number of songs, the total length, when it was added, and the **Path** (its folder).
 - Song: every tag of the file (title and artist are the heading), the length, when it was modified, its place in the queue,

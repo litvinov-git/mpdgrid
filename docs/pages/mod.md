@@ -1,6 +1,6 @@
 # `src/pages/mod.rs`
 
-Shared helpers for the pages, and the module list: `albums`, `now_playing`, `options`, `prompt`, `tiles`.
+Shared helpers for the pages, and the module list: `albums`, `help`, `now_playing`, `options`, `prompt`, `widgets`.
 
 - `WIDE_LIST` (1.25): how much bigger the song rows are when Now playing is wide (cover left, songs right).
 - `LIST_TEXT` (0.92): the size of the song rows and of the details list relative to the heading above them.
@@ -11,5 +11,5 @@ Shared helpers for the pages, and the module list: `albums`, `now_playing`, `opt
   same size in both. `text_size(ui, np_scale)` is the size of the text under the cover (the body size growing with the column's
   width, times `now_playing_scale`) and `heading(ui, size, title, subtitle)` the centred title and subtitle; both panes use them too.
 - `draw_cover(ui, cover, side, covers)`: a square cover, or a placeholder until it has loaded.
-- `paint_cover` (a texture, keeping its aspect ratio), `paint_placeholder`, `paint_text` (one truncated line),
-  `fmt_time` (`3:07`), `shortcut(key, shift)` (a keycap for a typed character, for the keybinds list).
+- `paint_cover` (a texture, keeping its aspect ratio, or the placeholder), `paint_text` (one truncated line),
+  `fmt_time` (`3:07`).

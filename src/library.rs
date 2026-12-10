@@ -1,12 +1,10 @@
 //! Albums: one per directory in the MPD database, with their sort orders and fuzzy search.
 
-use crate::covers::Cover;
-use mpd::{Client, Song};
+use crate::{covers::Cover, player::Track};
 use nucleo_matcher::{
     Config, Matcher, Utf32Str,
     pattern::{CaseMatching, Normalization, Pattern},
 };
-use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -108,43 +106,20 @@ impl Sort {
     }
 }
 
-/// Reads the whole database: group files by directory, read tags from each directory's first file.
-pub fn load(c: &mut Client, music_dir: &Path) -> mpd::error::Result<Vec<Album>> {
-    let mut dirs: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for song in c.listall()? {
-        let dir = Path::new(&song.file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        dirs.entry(dir).or_default().push(song.file);
-    }
-    let mut albums = Vec::with_capacity(dirs.len());
-    for (dir, files) in dirs {
-        // The folder's own songs, with their lengths; one call per folder, as before.
-        let mut songs = c.lsinfo(at(&dir)).unwrap_or_default();
-        if songs.is_empty() {
-            songs = c.lsinfo(at(&files[0]))?;
-        }
-        let length = songs.iter().filter_map(|s| s.duration).map(|d| d.as_secs_f64()).sum();
-        let first = songs.into_iter().next().unwrap_or_default();
-        albums.push(album(dir, files, &first, length, music_dir));
-    }
-    Ok(albums)
-}
-
-/// The mpd crate only accepts a `Song` as a path argument.
-pub fn at(file: &str) -> Song {
-    Song { file: file.to_string(), ..Default::default() }
-}
-
-/// The value of a tag of a song, ignoring the case of the tag name.
-fn tag<'a>(s: &'a Song, key: &str) -> Option<&'a str> {
-    s.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
+/// The cover of a song's album, or the song's own embedded art when its folder is not an album of the library.
+pub fn cover_of(albums: &[Album], track: &Track) -> Cover {
+    albums.iter().find(|a| a.dir == track.dir()).map_or_else(
+        || Cover { file: None, track: track.file.clone(), stamp: track.modified.clone() },
+        |a| a.cover.clone(),
+    )
 }
 
 /// Builds an album from its folder, its files, their total length and the tags of its first file.
-fn album(dir: String, files: Vec<String>, first: &Song, length: f64, music_dir: &Path) -> Album {
+pub fn album(dir: String, files: Vec<String>, first: &Track, length: f64, music_dir: &Path) -> Album {
     let fallback = dir.rsplit('/').next().unwrap_or("").to_string();
-    let name = tag(first, "Album").map(str::to_string).unwrap_or(fallback);
-    let artist = tag(first, "AlbumArtist").or(first.artist.as_deref()).unwrap_or("").to_string();
-    let year: String = tag(first, "Date").unwrap_or("").chars().take(4).collect();
+    let name = first.tag("Album").map(str::to_string).unwrap_or(fallback);
+    let artist = first.tag("AlbumArtist").or(first.artist.as_deref()).unwrap_or("").to_string();
+    let year: String = first.tag("Date").unwrap_or("").chars().take(4).collect();
     let search = format!("{artist} {name} {year}").to_lowercase();
     // What is about the album, not about one track (those are shown for songs).
     let per_track = ["Title", "Track", "Disc", "Time", "Name", "Album", "Artist", "AlbumArtist"];
@@ -158,9 +133,9 @@ fn album(dir: String, files: Vec<String>, first: &Song, length: f64, music_dir: 
         cover: Cover {
             file: find_cover(&music_dir.join(&dir)),
             track: files[0].clone(),
-            stamp: first.last_mod.clone().unwrap_or_default(),
+            stamp: first.modified.clone(),
         },
-        added: first.last_mod.clone().unwrap_or_default(),
+        added: first.modified.clone(),
         dir,
         name,
         artist,
