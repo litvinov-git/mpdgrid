@@ -1,4 +1,4 @@
-# `src/keyboard.rs`
+# `src/input/keyboard.rs`
 
 Keys and keybinds on any keyboard layout. Binds are matched against egui's **key events**, never against the typed text (which
 is in the layout's own alphabet). egui-winit names a key by the layout's character when egui knows it, and by its

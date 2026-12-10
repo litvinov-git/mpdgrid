@@ -45,7 +45,7 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
   the albums exist.
 
 ### Keys
-Binds match egui **key events**, not typed text (`keyboard.rs`), so they work on any layout; no bind acts in a
+Binds match egui **key events**, not typed text (`input/keyboard.rs`), so they work on any layout; no bind acts in a
 text field. A search takes two Esc: leave the field, then close. Modifiers must match exactly. Configurable (`[keys]` in the config, a key or a combo like `ctrl+f`): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
 `up i`, `down k`, `left j`, `right l`, `focus_left shift+j`, `focus_right shift+l`, `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `i` invert; queue `n r i` (number, random, invert;
@@ -59,7 +59,7 @@ App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) �
 backend: worker thread (polls a Source, runs Cmds, serves mpris::Media) ◄── Cmd channel ── UI
 backend/mpd.rs: the Source for MPD          player.rs: Track, Status, Cmd      covers: loader threads + disk cache
 layout.rs: margins, and the side and size of the Now playing panel
-keyboard.rs: keybinds matched by key, so they work on any layout
+input.rs: all routing of keyboard and pointer input; input/keyboard.rs: keys and combos, matched on any layout
 pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight)
 pages/widgets: the key guide and the two-column list, shared by sort, options and keybinds (pages/help)
 pages/options: Options state machine + the pane

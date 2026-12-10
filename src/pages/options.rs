@@ -6,7 +6,7 @@ use super::{Env, cover_page, fmt_time, heading, list_size, text_size};
 use crate::{
     backend::Backend,
     covers::{Cover, Covers},
-    keyboard::{self, Bind},
+    input::keyboard::{self, Bind},
     library::{self, Album},
     player::{Cmd, Track},
 };

@@ -3,7 +3,7 @@
 
 use super::options::Target;
 use super::widgets::{Entry, field, guide};
-use crate::{config::Keys, keyboard, library, view::Nav};
+use crate::{config::Keys, input::keyboard, library, view::Nav};
 use egui::{Align, Event, Id, Key, Response, Ui};
 use fastframe_ui::{Input, VirtualList};
 

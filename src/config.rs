@@ -1,6 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use crate::keyboard::Bind;
+use crate::input::keyboard::Bind;
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -9,7 +9,7 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
-/// The keybinds: a key, alone or with modifiers (`keyboard.rs`). Enter, Escape, Space and the arrows are fixed.
+/// The keybinds: a key, alone or with modifiers (`input/keyboard.rs`). Enter, Escape, Space and the arrows are fixed.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {
