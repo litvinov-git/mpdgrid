@@ -41,7 +41,8 @@ In this order, first match wins:
 
 ## Layout (`pages`)
 - Split view with a song: Now playing in a left panel (a top panel in a tall window), half the size (on top, no taller
-  than its cover); the albums in the
+  than its cover); a left panel with the cover on top is no wider than the cover
+  (`MIN_SIDE_PANEL` at least; the keybinds pane keeps the half); the albums in the
   central panel. The options pane replaces Now playing's content. With `mouse_focus`, moving or clicking the pointer focuses the panel
   and highlights the item under it (`Prompt::point`).
 - Options open in the single view: the options pane fills the window.

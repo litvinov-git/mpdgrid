@@ -64,9 +64,11 @@ Two views, switched with `v` and **remembered** between runs.
 ### Split view
 | Window | Now playing | Albums |
 | --- | --- | --- |
-| wider than tall | left, exactly half the width | the rest |
+| wider than tall | left, at most half the width | the rest |
 | taller than wide | top, at most half the height | the rest |
 
+- **Wide window, cover above the songs**: the panel is **no wider than its cover** (but at least 300 pt), so the space
+  left and right of the cover equals the space above it, and the grid gets the rest. The keybinds pane keeps the half.
 - **Tall window, cover beside the songs** (the top panel is wider than it is tall): the panel is **no taller than its
   cover**, so the space under the cover equals the space above it. No empty band between cover and grid.
 - Tall and narrow window (cover above the songs): the panel keeps half the height.

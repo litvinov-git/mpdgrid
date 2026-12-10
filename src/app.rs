@@ -6,6 +6,7 @@ use crate::{
         Env, albums, help, now_playing,
         options::{self, Options, Step},
         prompt::Prompt,
+        tall_cover,
     },
     playbar,
     player::{Cmd, Track},
@@ -16,6 +17,9 @@ use egui::{Event, Key};
 
 /// The space around the pages and between the two of them, in points.
 const MARGIN: i8 = 15;
+
+/// The narrowest a left Now playing panel gets when it is fitted to its cover: room for the song titles.
+const MIN_SIDE_PANEL: f32 = 300.0;
 
 /// The application: the player connection, the two pages, the options pane and everything the keys and the layout
 /// depend on (the focus, the view, the keybinds).
@@ -329,12 +333,22 @@ impl App {
         match (self.view, current) {
             (View::Split, Some(song)) => {
                 let avail = ui.available_size();
+                let margin = f32::from(MARGIN);
                 let panel = if avail.x > avail.y {
-                    egui::Panel::left("now_playing").exact_size(avail.x / 2.0)
+                    // On the left it takes half the width. With the cover on top, which the height limits, it is no wider
+                    // than the cover, so the space beside it matches the space above. The keybinds have no cover and
+                    // need the width.
+                    let (half, height) = (avail.x / 2.0, avail.y - margin);
+                    let tall = half - margin <= height;
+                    let width = if tall && !help {
+                        (tall_cover(half - margin, height) + margin).max(MIN_SIDE_PANEL).min(half)
+                    } else {
+                        half
+                    };
+                    egui::Panel::left("now_playing").exact_size(width)
                 } else {
                     // On top it takes half the height, but is no taller than its cover (half the width inside the
                     // margins), so the space under the cover is the same as above it. A narrow one keeps the half.
-                    let margin = f32::from(MARGIN);
                     let (half, width) = (avail.y / 2.0, avail.x - 2.0 * margin);
                     let side_by_side = width > half - margin;
                     let height = if side_by_side { half.min(width / 2.0 + margin) } else { half };
