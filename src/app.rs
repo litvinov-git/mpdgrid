@@ -1,8 +1,9 @@
 use crate::{
     backend::{Backend, Cmd}, config::{Config, Keys}, covers::Covers,
-    pages::{albums, now_playing}, playbar, state::{self, State}, view::{Focus, Nav, View},
+    pages::{albums, now_playing, prompt::Prompt}, playbar, state::{self, State}, view::{Focus, Nav, View},
 };
 use egui::{Event, Key};
+use mpd::Song;
 use fastframe_ui::{Command, CommandDialog, CommandItem};
 
 pub struct App {
@@ -12,14 +13,15 @@ pub struct App {
     view: View,
     /// The page the keys act on; Tab switches it, and in the single view it is the page shown.
     focus: Focus,
+    /// Whether the focus is shown and takes the keys. Escape turns it off; a move key, Tab or the pointer entering
+    /// the other pane turns it back on.
+    active: bool,
     /// The focus on the previous frame, to notice when Now playing gets it.
     last_focus: Focus,
     /// Tab presses seen since the last frame.
     tab: i32,
     albums: albums::State,
-    /// Now playing's cursor: the queue row Enter plays; `cursor_moved` scrolls it into view.
-    cursor: usize,
-    cursor_moved: bool,
+    np: now_playing::State,
     keys: Keys,
     /// The keybinds list is open.
     help: bool,
@@ -37,15 +39,29 @@ impl App {
     pub fn new(backend: Backend, cfg: &Config, state: State, zoom: f32) -> Self {
         Self {
             backend, covers: Covers::new(cfg.mpd_addr.clone()), view: state.view.unwrap_or(View::Split),
-            focus: Focus::Albums, last_focus: Focus::Albums, tab: 0, albums: Default::default(), cursor: 0, cursor_moved: false,
+            focus: Focus::Albums, active: true, last_focus: Focus::Albums, tab: 0, albums: Default::default(), np: Default::default(),
             keys: cfg.keys.clone(), help: false, playbar: Default::default(), now_playing_scale: cfg.now_playing_scale,
             state, remember_zoom: cfg.ui_scale.is_none(), zoom, scrolling: Default::default(),
         }
     }
 
-    /// One key event. An open keybinds list takes the keyboard; the search field takes the letters; otherwise the
-    /// keys move, switch the view, play and pause, or go to the albums' search and sort.
-    fn on_event(&mut self, event: &Event, queue_len: usize, two_pages: bool) {
+    /// The prompt of the page that has the keyboard.
+    fn prompt(&mut self, two_pages: bool) -> &mut Prompt {
+        if !two_pages || self.focus == Focus::Albums { &mut self.albums.prompt } else { &mut self.np.prompt }
+    }
+
+    /// Hands an event to the page with the focus: its search, sort and options keys.
+    fn to_page(&mut self, event: &Event, c: &Ctx) {
+        if !c.two_pages || self.focus == Focus::Albums {
+            self.albums.handle(event, &self.keys, c.playlists);
+        } else {
+            self.np.handle(event, &self.keys, c.playlists, c.queue, c.playing, &self.backend);
+        }
+    }
+
+    /// One key event. An open keybinds list takes the keyboard, then open options; the search field takes the
+    /// letters; otherwise the keys move, switch the view, play and pause, or go to the page's search and sort.
+    fn on_event(&mut self, event: &Event, c: &Ctx) {
         let k = &self.keys;
         let text = if let Event::Text(t) = event { Some(t.as_str()) } else { None };
         let pressed = |key: Key| matches!(event, Event::Key { key: pressed, pressed: true, .. } if *pressed == key);
@@ -55,47 +71,56 @@ impl App {
             }
             return;
         }
-        let (searching, prompting) = (self.albums.searching(), self.albums.prompting());
+        let (prompting, modal, takes_text) = {
+            let p = self.prompt(c.two_pages);
+            (p.prompting(), p.modal(), p.takes_text())
+        };
+        let k = &self.keys;
+        if modal {
+            self.to_page(event, c);
+            return;
+        }
         let arrow = [(Key::ArrowUp, Nav::Up), (Key::ArrowDown, Nav::Down), (Key::ArrowLeft, Nav::Left), (Key::ArrowRight, Nav::Right), (Key::Enter, Nav::Enter)]
             .into_iter().find(|(key, _)| pressed(*key)).map(|(_, nav)| nav);
         let letter = text.filter(|_| !prompting).and_then(|t| {
             [(&k.up, Nav::Up), (&k.down, Nav::Down), (&k.left, Nav::Left), (&k.right, Nav::Right)].into_iter().find(|(key, _)| key.as_str() == t).map(|(_, nav)| nav)
         });
         if let Some(nav) = arrow.or(letter) {
-            self.navigate(nav, queue_len, two_pages);
+            // A move key brings the focus back first; Enter then only does that.
+            if !self.active {
+                self.active = true;
+                if nav == Nav::Enter {
+                    return;
+                }
+            }
+            // The sort list takes letters only.
+            if !(prompting && !takes_text) {
+                if !c.two_pages || self.focus == Focus::Albums { self.albums.nav(nav) } else { self.np.nav(nav) }
+            }
         } else if !prompting && text == Some(k.view.as_str()) {
             self.view = self.view.toggled();
         } else if !prompting && text == Some(k.help.as_str()) {
             self.help = true;
-        } else if pressed(Key::Space) && !searching {
+        } else if pressed(Key::Space) && !takes_text {
             self.backend.send(Cmd::Toggle);
-        } else if pressed(Key::Escape) && !prompting && two_pages && self.focus == Focus::NowPlaying {
-            self.focus = Focus::Albums;
+        } else if pressed(Key::Escape) && !prompting {
+            self.active = false;
         } else {
-            self.albums.handle(event, k);
-            // Searching and sorting happen on the albums.
-            if self.albums.prompting() {
-                self.focus = Focus::Albums;
+            self.to_page(event, c);
+            // Opening the search, the sort list or the options is a use of the focus.
+            if self.prompt(c.two_pages).prompting() {
+                self.active = true;
             }
         }
     }
+}
 
-    /// An arrow, a move letter or Enter: acts on the page that has the focus.
-    fn navigate(&mut self, nav: Nav, queue_len: usize, two_pages: bool) {
-        if self.albums.prompting() && !self.albums.searching() {
-            return; // the sort list takes letters only
-        }
-        if !two_pages || self.focus == Focus::Albums {
-            self.albums.nav(nav);
-            return;
-        }
-        match nav {
-            Nav::Up | Nav::Left => self.cursor = self.cursor.saturating_sub(1),
-            Nav::Down | Nav::Right => self.cursor = (self.cursor + 1).min(queue_len.saturating_sub(1)),
-            Nav::Enter => self.backend.send(Cmd::PlayPos(self.cursor as u32)),
-        }
-        self.cursor_moved = !matches!(nav, Nav::Enter);
-    }
+/// What the key handling needs to know about the app this frame.
+struct Ctx<'a> {
+    queue: &'a [Song],
+    playing: Option<usize>,
+    playlists: &'a [String],
+    two_pages: bool,
 }
 
 impl eframe::App for App {
@@ -125,9 +150,9 @@ impl eframe::App for App {
             }
         }
 
-        let (albums, queue, status, error) = {
+        let (albums, queue, status, error, playlists) = {
             let s = self.backend.shared.lock().unwrap();
-            (s.albums.clone(), s.queue.clone(), s.status.clone(), s.error.clone())
+            (s.albums.clone(), s.queue.clone(), s.status.clone(), s.error.clone(), s.playlists.clone())
         };
         let current = status.as_ref().and_then(|s| s.song).and_then(|p| queue.get(p.pos as usize));
         let playing = status.as_ref().and_then(|s| s.song).map(|p| p.pos as usize);
@@ -137,28 +162,35 @@ impl eframe::App for App {
         if !two_pages {
             self.focus = Focus::Albums;
         } else if self.tab % 2 == 1 {
-            self.focus = self.focus.toggled();
+            // With the focus off, Tab brings it back where it was.
+            if self.active {
+                self.focus = self.focus.toggled();
+            }
+            self.active = true;
         }
         self.tab = 0;
 
-        // The arrow keys and Enter are ours (the keybinds list, when open, uses them itself).
+        // The arrow keys, the options key and, while options are open, the typed keys are ours: no widget under them
+        // (the search field, say) should see them. The keybinds list, when open, uses the keys itself.
+        let ctx = Ctx { queue: &queue, playing, playlists: &playlists, two_pages };
+        let events = ui.input(|i| i.events.clone());
+        for event in &events {
+            self.on_event(event, &ctx);
+        }
         if !self.help {
-            let ours = |e: &Event| matches!(e, Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. });
-            let events = ui.input(|i| i.events.clone());
+            let (options, swallow) = (self.keys.options.clone(), self.prompt(two_pages).swallows_keys());
+            let ours = |e: &Event| match e {
+                Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. } => true,
+                Event::Text(t) => *t == options || swallow,
+                Event::Key { key, .. } => swallow && *key != Key::Escape,
+                _ => false,
+            };
             ui.input_mut(|i| i.events.retain(|e| !ours(e)));
-            for event in &events {
-                self.on_event(event, queue.len(), two_pages);
-            }
-        } else {
-            for event in ui.input(|i| i.events.clone()) {
-                self.on_event(&event, queue.len(), two_pages);
-            }
         }
         let focus = if two_pages { self.focus } else { Focus::Albums };
         // Now playing's cursor starts on the playing song when it gets the focus.
         if focus == Focus::NowPlaying && self.last_focus != Focus::NowPlaying {
-            self.cursor = playing.unwrap_or(0);
-            self.cursor_moved = true;
+            self.np.focus_playing(playing.unwrap_or(0));
         }
         self.last_focus = focus;
 
@@ -178,16 +210,15 @@ impl eframe::App for App {
         }
 
         let (backend, scale) = (&self.backend, self.now_playing_scale);
-        let cursor = (focus == Focus::NowPlaying).then_some(self.cursor.min(queue.len().saturating_sub(1)));
-        let scroll = std::mem::take(&mut self.cursor_moved);
-        let now_playing = |ui: &mut egui::Ui, covers: &mut Covers, song: &mpd::Song| {
-            now_playing::show(ui, &albums, &queue, song, scale, cursor, scroll, covers, backend)
+        let active = self.active;
+        let now_playing = |ui: &mut egui::Ui, st: &mut now_playing::State, covers: &mut Covers, song: &mpd::Song| {
+            now_playing::show(ui, st, active && focus == Focus::NowPlaying, &playlists, &albums, &queue, song, scale, covers, backend)
         };
         let grid = |ui: &mut egui::Ui, st: &mut albums::State, covers: &mut Covers| {
             if let Some(e) = &error {
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
-            albums::show(ui, st, focus == Focus::Albums, &albums, covers, backend)
+            albums::show(ui, st, active && focus == Focus::Albums, &playlists, &albums, covers, backend)
         };
 
         // With the playbar below, the pages run right down to its progress line.
@@ -202,11 +233,23 @@ impl eframe::App for App {
                 };
                 // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
                 let frame = page(ui.style());
-                panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| now_playing(ui, &mut self.covers, song));
-                egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
+                let np_rect = panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| now_playing(ui, &mut self.np, &mut self.covers, song)).response.rect;
+                let grid_rect = egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers)).response.rect;
+                // The focus follows the pointer into the other pane, unless a prompt is open in this one.
+                let pointer = ui.input(|i| (i.pointer.delta() != egui::Vec2::ZERO).then(|| i.pointer.hover_pos()).flatten());
+                let over = pointer.and_then(|p| if np_rect.contains(p) { Some(Focus::NowPlaying) } else if grid_rect.contains(p) { Some(Focus::Albums) } else { None });
+                if let Some(pane) = over.filter(|pane| *pane != self.focus) {
+                    if !self.prompt(true).prompting() {
+                        // The pane takes the focus, but its cursor stays where it was: it is not sent back to the
+                        // playing song as when Tab brings the focus.
+                        self.focus = pane;
+                        self.last_focus = pane;
+                        self.active = true;
+                    }
+                }
             }
             (View::Single, Some(song)) if focus == Focus::NowPlaying => {
-                egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| now_playing(ui, &mut self.covers, song));
+                egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| now_playing(ui, &mut self.np, &mut self.covers, song));
             }
             _ => {
                 egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
@@ -228,8 +271,9 @@ impl App {
         };
         let fixed = |label: &str, mods: Modifiers, key: Key| CommandItem::new(label).shortcut(KeyboardShortcut::new(mods, key));
         let palette = Command::new("keybinds").searchable(false).max_height(460.0).items([
-            typed("Search albums", &k.search),
-            typed("Sort albums", &k.sort),
+            typed("Search the albums or the songs", &k.search),
+            typed("Sort the albums or the songs", &k.sort),
+            typed("Options for the selected album or song", &k.options),
             typed("Switch the view (split / single)", &k.view),
             typed("Show this list", &k.help),
             typed("Up", &k.up),
@@ -239,7 +283,7 @@ impl App {
             fixed("Play the selected", Modifiers::NONE, Key::Enter),
             fixed("Play / pause", Modifiers::NONE, Key::Space),
             fixed("Switch the focus (now playing / albums)", Modifiers::NONE, Key::Tab),
-            fixed("Back to the albums", Modifiers::NONE, Key::Escape),
+            fixed("Close, then unfocus", Modifiers::NONE, Key::Escape),
             fixed("Zoom in", Modifiers::CTRL, Key::Plus),
             fixed("Zoom out", Modifiers::CTRL, Key::Minus),
         ]);

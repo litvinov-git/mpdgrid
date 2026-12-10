@@ -1,17 +1,96 @@
 //! Now playing: the album cover and the queue. Wide window: cover left, tracks right.
-//! Tall window: cover on top, tracks below.
+//! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
-use super::{paint_cover, fmt_time, paint_placeholder, paint_text};
-use crate::{backend::{Backend, Cmd}, covers::{Cover, Covers}, library::Album};
-use egui::{RichText, Sense, Ui, vec2};
+use super::prompt::{Action, Mode, Out, Prompt, capitalized, show_options};
+use super::{fmt_time, paint_cover, paint_placeholder, paint_text};
+use crate::{backend::{Backend, Cmd}, config::Keys, covers::{Cover, Covers}, library::{self, Album}, view::Nav};
+use egui::{Align, Event, RichText, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
 use mpd::Song;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 const SCALING: f32 = 0.5;
 
-/// `cursor`: the queue row to mark while this page has the keyboard; `scroll` brings it into view.
-pub fn show(ui: &mut Ui, albums: &[Album], queue: &[Song], current: &Song, scale: f32, cursor: Option<usize>, scroll: bool, covers: &mut Covers, backend: &Backend) {
+pub struct State {
+    pub prompt: Prompt,
+    /// An option chosen with the keyboard, for the highlighted song.
+    pending: Option<Action>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { prompt: Prompt::default(), pending: None }
+    }
+}
+
+impl State {
+    pub fn nav(&mut self, nav: Nav) {
+        self.prompt.nav(nav);
+    }
+
+    /// The highlight starts on the song that is playing.
+    pub fn focus_playing(&mut self, position: usize) {
+        if self.prompt.query.trim().is_empty() {
+            self.prompt.selected = position;
+            self.prompt.reveal = true;
+        }
+    }
+
+    /// Feeds one input event: the keys that open the prompts, and the letters of the sort list and the options.
+    pub fn handle(&mut self, event: &Event, keys: &Keys, playlists: &[String], queue: &[Song], playing: Option<usize>, backend: &Backend) {
+        match self.prompt.handle(event, keys, playlists) {
+            Out::Sort(c) => {
+                if reorder(c, queue, playing, backend) {
+                    self.prompt.done_sorting();
+                }
+            }
+            Out::Do(action) => self.pending = Some(action),
+            Out::None => {}
+        }
+    }
+}
+
+/// The sort letters of the queue and what they are called: number (the right order), random and flip.
+const SORTS: [(&str, &str); 3] = [("n", "number"), ("r", "random"), ("f", "flip")];
+
+/// Puts the queue in the order a sort letter asks for. The song that is playing keeps playing.
+/// Returns false for a letter that is not a sort.
+fn reorder(letter: char, queue: &[Song], playing: Option<usize>, backend: &Backend) -> bool {
+    let number = |s: &Song, tag: &str| {
+        s.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(tag)).and_then(|(_, v)| v.split('/').next()?.trim().parse::<u32>().ok()).unwrap_or(0)
+    };
+    let mut songs: Vec<&Song> = queue.iter().collect();
+    match letter {
+        'n' => songs.sort_by_key(|s| (number(s, "Disc"), number(s, "Track"), s.file.clone())),
+        'r' => {
+            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+            songs.sort_by_cached_key(|s| {
+                let mut h = DefaultHasher::new();
+                (seed, s.place.map(|p| p.id.0)).hash(&mut h);
+                h.finish()
+            });
+            // What plays now stays first; the others follow in the shuffled order.
+            if let Some(i) = playing.and_then(|p| queue.get(p)).and_then(|now| songs.iter().position(|s| s.place == now.place)) {
+                let now = songs.remove(i);
+                songs.insert(0, now);
+            }
+        }
+        'f' => songs.reverse(),
+        _ => return false,
+    }
+    backend.send(Cmd::Order(songs.iter().filter_map(|s| s.place.map(|p| p.id.0)).collect()));
+    true
+}
+
+/// What a search matches a song against: "title artist album", lowercase.
+fn haystack(s: &Song) -> String {
+    let tag = |key: &str| s.tags.iter().find(|(k, _)| k == key).map_or("", |(_, v)| v.as_str());
+    format!("{} {} {}", s.title.as_deref().unwrap_or(&s.file), s.artist.as_deref().unwrap_or(""), tag("Album")).to_lowercase()
+}
+
+/// `focused`: the queue has the keyboard, so the highlighted row is marked.
+pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], albums: &[Album], queue: &[Song], current: &Song, scale: f32, covers: &mut Covers, backend: &Backend) {
     let dir = Path::new(&current.file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let cover = albums.iter().find(|a| a.dir == dir).map(|a| a.cover.clone()).unwrap_or(Cover {
         file: None,
@@ -25,12 +104,12 @@ pub fn show(ui: &mut Ui, albums: &[Album], queue: &[Song], current: &Song, scale
         ui.horizontal_top(|ui| {
             draw_cover(ui, &cover, side, covers);
             ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| tracks(ui, queue, current, scale, cursor, scroll, backend)));
+            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| tracks(ui, st, focused, playlists, queue, current, scale, backend)));
         });
     } else {
         let side = avail.x.min(avail.y * 0.55);
         ui.vertical_centered(|ui| draw_cover(ui, &cover, side, covers));
-        tracks(ui, queue, current, scale, cursor, scroll, backend);
+        tracks(ui, st, focused, playlists, queue, current, scale, backend);
     }
 }
 
@@ -44,7 +123,7 @@ fn draw_cover(ui: &mut Ui, cover: &Cover, side: f32, covers: &mut Covers) {
 
 /// Sized from the body text size (the album page's scale), growing with the column width.
 /// SCALING is how much of the window-width growth is kept: 0 = fixed size, 1 = full growth.
-fn tracks(ui: &mut Ui, queue: &[Song], current: &Song, scale: f32, cursor: Option<usize>, scroll: bool, backend: &Backend) {
+fn tracks(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], queue: &[Song], current: &Song, scale: f32, backend: &Backend) {
     let base = egui::TextStyle::Body.resolve(ui.style()).size;
     let size = base + ((ui.available_width() / 30.0).clamp(base, 2.0 * base) - base) * SCALING;
     let size = size * scale; // config: now_playing_scale
@@ -56,19 +135,69 @@ fn tracks(ui: &mut Ui, queue: &[Song], current: &Song, scale: f32, cursor: Optio
     });
     ui.add_space(size * 1.15);
 
-    let playing = current.place.map(|p| p.pos);
-    let mut list = VirtualList::new(queue.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false));
-    if let (true, Some(row)) = (scroll, cursor) {
-        list = list.scroll_to(row, None);
+    let playing = current.place.map(|p| p.pos as usize);
+    // The search field and the sort list are there only while open, above the songs.
+    st.prompt.field(ui, "Search songs", "queue");
+    let tiles: Vec<_> = SORTS.iter().map(|(key, name)| (key.to_string(), capitalized(name), false)).collect();
+    if let Some(n) = st.prompt.sort_list(ui, "queue", &tiles) {
+        if reorder(SORTS[n].0.chars().next().unwrap(), queue, playing, backend) {
+            st.prompt.done_sorting();
+        }
     }
+    // The rows shown: every song in the queue's order, or the matches of a search, best first.
+    let visible: Vec<usize> =
+        if st.prompt.query.trim().is_empty() { (0..queue.len()).collect() } else { library::fuzzy(queue.iter().map(haystack), &st.prompt.query) };
+
+    // The arrows move the highlight, Enter plays the highlighted song (and closes the search).
+    let reveal = st.prompt.step(visible.len(), 1);
+    let top = st.prompt.take_top();
+    let selected = st.prompt.selected;
+    if st.prompt.take_enter() {
+        if let Some(&song) = visible.get(selected) {
+            backend.send(Cmd::PlayPos(song as u32));
+            if st.prompt.mode == Mode::Search {
+                st.prompt.close_search();
+                return;
+            }
+        }
+    }
+    if let (Some(action), Some(&song)) = (st.pending.take(), visible.get(selected)) {
+        action.send(vec![queue[song].file.clone()], backend);
+    }
+
+    let mut list = VirtualList::new(visible.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false));
+    if top {
+        list = list.scroll_to(0, Some(Align::Min));
+    } else if reveal {
+        list = list.scroll_to(selected, None);
+    }
+    let cursor = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
+    let mut options = st.prompt.options.take();
+    let mut chosen = None;
     list.show(ui, |ui, i| {
-        let s = &queue[i];
-        let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
-        let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-        if row(ui, size, i + 1, &title, &len, playing == Some(i as u32), cursor == Some(i)) {
-            backend.send(Cmd::PlayPos(i as u32));
+        let song = visible[i];
+        let s = &queue[song];
+        match options.as_mut().filter(|_| i == selected) {
+            // The options take the row's place.
+            Some(options) => {
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::hover());
+                if let Some(action) = show_options(ui, rect, options, playlists) {
+                    chosen = Some(action);
+                }
+            }
+            None => {
+                let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
+                let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
+                if row(ui, size, song + 1, &title, &len, playing == Some(song), cursor == Some(i)) {
+                    backend.send(Cmd::PlayPos(song as u32));
+                }
+            }
         }
     });
+    st.prompt.options = if chosen.is_some() { None } else { options };
+    if let (Some(action), Some(&song)) = (chosen, visible.get(selected)) {
+        action.send(vec![queue[song].file.clone()], backend);
+    }
 }
 
 /// A full-width clickable row: number, title (cut to fit), duration at the right.

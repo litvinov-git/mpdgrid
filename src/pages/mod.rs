@@ -1,5 +1,6 @@
 pub mod albums;
 pub mod now_playing;
+pub mod prompt;
 
 use egui::{Align2, Color32, FontId, Rect, Ui, text::LayoutJob};
 

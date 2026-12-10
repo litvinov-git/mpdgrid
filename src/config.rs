@@ -20,6 +20,8 @@ pub struct Keys {
     pub help: String,
     /// Switches between the split view and one page at a time.
     pub view: String,
+    /// Opens the options (add to a playlist, queue, new playlist) of the highlighted item.
+    pub options: String,
     /// Move up, down, left and right, like the arrow keys.
     pub up: String,
     pub down: String,
@@ -30,14 +32,14 @@ pub struct Keys {
 impl Default for Keys {
     fn default() -> Self {
         let key = |k: &str| k.to_string();
-        Self { search: key("f"), sort: key("s"), help: key("?"), view: key("v"), up: key("i"), down: key("k"), left: key("j"), right: key("l") }
+        Self { search: key("f"), sort: key("s"), help: key("?"), view: key("v"), options: key(";"), up: key("i"), down: key("k"), left: key("j"), right: key("l") }
     }
 }
 
 impl Keys {
     fn check(&self) -> Result<(), String> {
         let all = [
-            ("search", &self.search), ("sort", &self.sort), ("help", &self.help), ("view", &self.view),
+            ("search", &self.search), ("sort", &self.sort), ("help", &self.help), ("view", &self.view), ("options", &self.options),
             ("up", &self.up), ("down", &self.down), ("left", &self.left), ("right", &self.right),
         ];
         for (name, key) in all {
@@ -96,6 +98,7 @@ search = \"f\"  # filter the albums
 sort = \"s\"    # choose the order of the albums
 help = \"?\"    # list the keybinds
 view = \"v\"    # switch between the split view and one page at a time
+options = \";\" # add the highlighted album or song to a playlist or the queue
 up = \"i\"      # move, like the arrow keys
 down = \"k\"
 left = \"j\"

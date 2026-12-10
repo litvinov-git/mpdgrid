@@ -12,12 +12,20 @@ pub enum Cmd {
     Next,
     Prev,
     Seek(f64),
+    /// Add songs to the end of the queue.
+    Queue(Vec<String>),
+    /// Add songs to a stored playlist (made if it does not exist).
+    Playlist(String, Vec<String>),
+    /// Put the queue in this order, given as song ids; the song that is playing keeps playing.
+    Order(Vec<u32>),
 }
 
 #[derive(Default)]
 pub struct Shared {
     pub albums: Arc<Vec<Album>>,
     pub queue: Vec<Song>,
+    /// The names of the stored playlists.
+    pub playlists: Vec<String>,
     pub status: Option<Status>,
     pub error: Option<String>,
 }
@@ -58,6 +66,7 @@ fn session(cfg: &Config, shared: &Mutex<Shared>, rx: &Receiver<Cmd>, ctx: &egui:
         s.albums = Arc::new(albums);
         s.error = None;
     }
+    refresh_playlists(&mut c, shared);
     let mut version = None;
     loop {
         // Poll first so the first status is there right after connecting, not 300 ms later.
@@ -78,10 +87,24 @@ fn session(cfg: &Config, shared: &Mutex<Shared>, rx: &Receiver<Cmd>, ctx: &egui:
         ctx.request_repaint();
 
         match rx.recv_timeout(Duration::from_millis(300)) {
-            Ok(cmd) => run(&mut c, cmd)?,
+            Ok(cmd) => {
+                let playlist = matches!(cmd, Cmd::Playlist(..));
+                run(&mut c, cmd)?;
+                if playlist {
+                    refresh_playlists(&mut c, shared);
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
+    }
+}
+
+fn refresh_playlists(c: &mut Client, shared: &Mutex<Shared>) {
+    if let Ok(list) = c.playlists() {
+        let mut names: Vec<String> = list.into_iter().map(|p| p.name).collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        shared.lock().unwrap().playlists = names;
     }
 }
 
@@ -102,5 +125,29 @@ fn run(c: &mut Client, cmd: Cmd) -> mpd::error::Result<()> {
         Cmd::Next => c.next(),
         Cmd::Prev => c.prev(),
         Cmd::Seek(secs) => c.rewind(secs),
+        Cmd::Queue(files) => {
+            for f in &files {
+                c.push(library::at(f))?;
+            }
+            Ok(())
+        }
+        // A refused name (one MPD does not accept) is not a reason to lose the connection.
+        Cmd::Playlist(name, files) => {
+            for f in &files {
+                let _ = c.pl_push(name.as_str(), library::at(f));
+            }
+            Ok(())
+        }
+        Cmd::Order(ids) => {
+            let mut current: Vec<u32> = c.queue()?.iter().filter_map(|s| s.place.map(|p| p.id.0)).collect();
+            for (to, id) in ids.iter().enumerate() {
+                if let Some(from) = current.iter().position(|c| c == id).filter(|from| *from != to) {
+                    c.shift(mpd::Id(*id), to)?;
+                    let moved = current.remove(from);
+                    current.insert(to, moved);
+                }
+            }
+            Ok(())
+        }
     }
 }

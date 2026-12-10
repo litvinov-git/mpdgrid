@@ -20,17 +20,22 @@ pub struct Album {
     search: String,
 }
 
-/// The albums matching `query` loosely (its letters in order, as in a fuzzy finder), best match first.
-pub fn search<'a>(albums: &'a [Album], query: &str) -> Vec<&'a Album> {
+/// The indices of the items matching `query` loosely (its letters in order, as in a fuzzy finder), best match first.
+pub fn fuzzy<S: AsRef<str>>(items: impl Iterator<Item = S>, query: &str) -> Vec<usize> {
     let mut matcher = Matcher::new(Config::DEFAULT);
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     let mut buf = Vec::new();
-    let mut scored: Vec<(u32, &Album)> = albums
-        .iter()
-        .filter_map(|a| pattern.score(Utf32Str::new(&a.search, &mut buf), &mut matcher).map(|score| (score, a)))
+    let mut scored: Vec<(u32, usize)> = items
+        .enumerate()
+        .filter_map(|(i, item)| pattern.score(Utf32Str::new(item.as_ref(), &mut buf), &mut matcher).map(|score| (score, i)))
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0));
-    scored.into_iter().map(|(_, a)| a).collect()
+    scored.into_iter().map(|(_, i)| i).collect()
+}
+
+/// The albums matching `query`, best match first.
+pub fn search<'a>(albums: &'a [Album], query: &str) -> Vec<&'a Album> {
+    fuzzy(albums.iter().map(|a| a.search.as_str()), query).into_iter().map(|i| &albums[i]).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]
