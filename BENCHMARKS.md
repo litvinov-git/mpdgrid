@@ -21,6 +21,7 @@ a silent test MPD. These are numbers for this app on this machine, not for the t
 | Large libraries (startup) | fine | fine | fine |
 | Code | most lines | fewest lines | middle |
 | Grid view | FastFrame | built in | written by hand |
+| Adding new screens | more code | least code | groundwork first |
 
 ## Startup, memory and idle (all three)
 In an off-screen `sway` session at 1920×1080, app zoom 1.2, 128 albums. Medians of 7 warm runs and 3 cold ones.
@@ -124,12 +125,44 @@ The first Qt build took about 10 minutes; later Qt and Slint rebuilds take 10–
   of rows cut to the column count) and no zoom (done through the window's scale factor), and elements created under `if`
   cannot be reached from outside, so scrolling and focus go through counters.
 
-## Where each could go
-Judgement, not measurement.
-- **More features** (playlists, MPRIS): all three can. Qt has the most ready-made widgets; egui needs the most UI code per
-  feature.
-- **Android** (on the roadmap): Qt and Slint support it officially; egui can run there with more of the work left to you.
-- **Pick** egui for the fastest start, Qt for the most built-in UI, Slint for low memory and idle use with a Rust-only build.
+## Feature scalability
+How well each version would take the work in `ROADMAP.md`. This is judgement from reading the three codebases; none of these
+features has been built.
+
+### Where each codebase starts
+| | egui (`main`) | Qt (`qt`) | Slint (`slint`) |
+| --- | --- | --- | --- |
+| UI code | one file per page in `src/pages/` | one `Main.qml` (815 lines) | one `main.slint` (439 lines) |
+| State and keys | `app.rs` (383) plus each page's own | `Main.qml`, with data in `app.rs` (320) | all in `app.rs` (779) |
+| Pages assumed | two | two | two |
+
+All three are built around exactly two pages (albums and now playing), so a third one, such as playlists, means reworking
+focus, view and Tab in any of them. The single large files in `qt` and `slint` come from how they were ported, not from the
+toolkits: both can be split into more modules and components, and `slint` in particular should be before it grows much.
+
+### By roadmap item
+| Feature | egui | Qt | Slint |
+| --- | --- | --- | --- |
+| **Fonts and cosmetics** | Sizes and some shapes are set and drawn by hand | Easiest: styled controls and one place per component | Easy in markup, but fewer ready-made controls to adjust |
+| **MPRIS / media keys** | A FastFrame crate for it exists (`fastframe-now-playing`) | Needs a Rust MPRIS crate | Needs a Rust MPRIS crate |
+| **Playlists page** (grid, list, rename, delete, reorder) | A new page module; the grid and lists can be reused | Most is ready made: grid, list, dialogs, menus | Most work: the grid is hand-built and would first have to become a component |
+| **Live library refresh** (MPD `idle`) | Backend only, same in all three | Backend only | Backend only |
+| **More backends** | `mpd` types reach the pages and have to be removed first | QML only sees plain data, so the UI barely changes | `.slint` only sees its own structs, so the markup barely changes; `app.rs` does |
+| **Android** | Possible, with touch behaviour and platform work left to you | Supported by Qt; building Rust with Qt Bridge for it is untried here | Supported by Slint; untried here |
+
+MPRIS, live refresh and backends are mostly Rust work behind the UI, so the toolkit matters little for them. It matters for
+new screens.
+
+### In short
+- **Qt** should be the cheapest to add screens to, because the widgets already exist and behave as expected. The risks are
+  outside your code: a young binding that reaches only QML, and a build that needs a C++ toolchain and a matching Qt.
+- **egui** grows predictably: one language, and pages already separated. Each new screen costs the most code, since layout,
+  focus and keyboard behaviour are yours (or FastFrame's, which ties you to its releases).
+- **Slint** needs the most groundwork first (splitting `app.rs`, making the grid reusable, generalising focus). After that,
+  simple screens are cheap, but anything the widget set lacks has to be built from basic elements.
+
+For a roadmap that is mostly new screens, Qt has the edge if its memory use is acceptable. If staying in Rust alone matters
+more, egui is the safer base today, and Slint is worth it mainly for its low memory and idle use.
 
 ## Limits of these numbers
 - One machine, one session each; small differences are noise.
