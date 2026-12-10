@@ -1,5 +1,5 @@
 # mpdgrid
-A dead simple (~2,100 lines of code) and gravely fast (~100 ms to a window once the cover cache is warm) music player for people who listen in albums.
+A gravely fast music player for people who listen in albums and prefer visually mute, keyboard-driven UX.
 
 ![mpdgrid showing the album grid next to the now playing page](screenshot.png)
 
@@ -16,15 +16,9 @@ Split view (above) or one page at a time (`v`); the layout follows the shape and
   <img src="screenshots/small-single.jpg" width="25%" alt="A small narrow window showing Now playing alone">
 </p>
 
-## Why?
-Almost no music players that I found were simple enough and focused on albums. Many of them also don't look quite right. Or some that check all the boxes are GTK, meaning they take some time to launch, which I, strangely, don't like.
-## How?
-Technically, this is an mpd frontend (so not an actual player) built on rust, egui and fastframe. It has a simple config and caches the album covers to launch instantly. I chose the stack (based on my experience with other apps built on it, not on hype), and made Claude write it in a couple of hours. I didn't write the full spec at once, so it was built over multiple prompts under active supervision. It's a tool I wanted for my own use, shared in case it is useful to someone else.
-## What next?
-I am going to add some more features and then maintain it. The main focus now is more keybinds, then the Android app probably. Feature requests and PRs are welcome. You can implement a feature with your own agent, or make it open an issue in this repo. Handcoding would also be welcome, and I hope we will have time for more of it.
-## Some experiments
-This app is also used as a testing ground to determine which framework would be best to use for a larger project: egui (`main`), Qt Quick (`qt`) and Slint (`slint`). [BENCHMARKS.md](BENCHMARKS.md)
-compares them: startup time, memory, CPU and GPU use, large libraries, how much code each took, and how well each
+## Origin
+Technically, this is an mpd frontend (so not an actual player) built on rust, egui and fastframe. It has a simple config and caches the album covers to launch instantly. It's a tool I wanted for my own use and practice of agentic development, shared in case it is useful to someone else. This app is also used as a testing ground to determine which framework would be best to use for a larger project: egui (`main`), Qt Quick (`qt`) and Slint (`slint`).
+[BENCHMARKS.md](BENCHMARKS.md)compares them: startup time, memory, CPU and GPU use, large libraries, how much code each took, and how well each
 would take new features.
 
 ## Usage
