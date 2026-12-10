@@ -11,8 +11,6 @@ use fastframe_ui::Slider;
 
 /// The height of the row of controls.
 const ROW_H: f32 = 36.0;
-/// The width kept for the time on the right.
-const TIME_W: f32 = 110.0;
 
 /// The playbar's own state.
 #[derive(Default)]
@@ -46,14 +44,15 @@ pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Track, backend:
                 backend.send(Cmd::Next);
             }
             ui.add_space(8.0);
-            let w = (ui.available_width() - TIME_W).max(0.0);
-            open = name(ui, &song_name(song), w);
+
+            // The time is measured first: the name gets all the room that is left, however long the time is.
+            let time = format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64));
+            let font = TextStyle::Monospace.resolve(ui.style());
+            let time_w = ui.painter().layout_no_wrap(time.clone(), font, Color32::WHITE).size().x;
+            let name_w = (ui.available_width() - time_w - 2.0 * ui.spacing().item_spacing.x).max(0.0);
+            open = name(ui, &song_name(song), name_w);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64)))
-                        .monospace()
-                        .weak(),
-                );
+                ui.label(egui::RichText::new(time).monospace().weak());
             });
         })
     });
@@ -115,6 +114,7 @@ fn song_name(s: &Track) -> String {
 /// The icons of the three buttons.
 #[derive(Clone, Copy)]
 enum Icon {
+    /// Back to the previous song.
     Prev,
     Play,
     Pause,

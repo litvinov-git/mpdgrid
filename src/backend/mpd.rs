@@ -22,6 +22,7 @@ pub struct Mpd {
 }
 
 impl Mpd {
+    /// Connects to the MPD at `mpd_addr`.
     pub fn connect(cfg: &Config) -> Result<Self> {
         Ok(Self { client: Client::connect(cfg.mpd_addr.as_str())?, music_dir: cfg.music_dir.clone() })
     }
@@ -111,6 +112,8 @@ impl Source for Mpd {
                     let _ = c.pl_push(name.as_str(), at(f));
                 }
             }
+            // MPD has no "set the order": move the songs one by one, keeping our own copy of the order in step so
+            // that only the ones out of place are moved.
             Cmd::Order(ids) => {
                 let mut current: Vec<u32> = c.queue()?.iter().filter_map(|s| s.place.map(|p| p.id.0)).collect();
                 for (to, id) in ids.iter().enumerate() {

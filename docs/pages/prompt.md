@@ -9,8 +9,11 @@ What the album grid and the queue have in common: the search field, the sort lis
   letter comes back as `Out::Sort(char)` for the page to interpret.
 - `nav(nav)`: records a move or Enter. `frame(len, cols) -> Frame` applies them: the new `selected`, `enter`, and `Frame::scroll`
   (to the top after a new search, to the highlight after a move).
-- `search_field(ui, salt)`: the search field (FastFrame `Input::search`, no box). A change resets the highlight and the
-  scroll. `sort_list(ui, entries)`: the sort key guide (`widgets.md`); returns the clicked entry.
+- `controls(ui, salt, sorts) -> Option<char>`: the search field (FastFrame `Input::search`, no box; a change resets the
+  highlight and the scroll) or the sort key guide (`widgets.md`), whichever is open. A clicked entry returns its letter, so
+  the page handles a click and a key the same way. `FLIP` is the flip letter on both pages.
+- `matches(items)`: the search's matches, `None` without a search text (`searching()`). `highlighted(focused)`: the item to
+  mark.
 - `close_after_play()`: Enter played the highlighted item; a search closes. `done_sorting()` closes the sort list.
 - `ask_options` / `answer_options` / `take_target`: the options request (see `options.rs`).
 - `takes_text()` is true while the search field has the keyboard (Space types a space; the move letters type letters).

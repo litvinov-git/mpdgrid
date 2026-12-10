@@ -3,20 +3,27 @@
 
 use super::options::Target;
 use super::widgets::{Entry, field, guide};
-use crate::{config::Keys, view::Nav};
+use crate::{config::Keys, library, view::Nav};
 use egui::{Align, Event, Id, Key, Response, Ui};
 use fastframe_ui::{Input, VirtualList};
 
 /// Which prompt is open above the list.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
+    /// Neither: the keys move and act.
     Idle,
+    /// The search field is open and takes the typed characters.
     Search,
+    /// The sort guide is open and takes one letter.
     Sort,
 }
 
+/// The sort letter that flips (reverses) the current order, on either page.
+pub const FLIP: char = 'f';
+
 /// What an event did that its page has to carry out.
 pub enum Out {
+    /// Nothing: the prompt dealt with it, or it was not for the prompt.
     None,
     /// A letter in the sort list.
     Sort(char),
@@ -32,7 +39,9 @@ pub struct Prompt {
     pub selected: usize,
     /// Whether the page has a highlighted item at all: Esc drops it, a move key or the search brings one back.
     pub item: bool,
+    /// The moves not applied yet, as (columns, rows).
     steps: (i32, i32),
+    /// Enter was pressed and the page has not played the item yet.
     enter: bool,
     /// The list changed under the highlight (a new search): scroll back to the top.
     pub top: bool,
@@ -152,27 +161,41 @@ impl Prompt {
         self.top = true;
     }
 
-    /// The search field, above the list, while searching.
-    pub fn search_field(&mut self, ui: &mut Ui, salt: &str) {
-        if self.mode != Mode::Search {
-            return;
+    /// The search field or the sort guide, whichever is open, above the list. Returns the letter of the sort entry that
+    /// was clicked, so a click does what its key does.
+    pub fn controls(&mut self, ui: &mut Ui, salt: &str, sorts: &[Entry]) -> Option<char> {
+        match self.mode {
+            Mode::Idle => None,
+            Mode::Search => {
+                let id = Id::unique(("search", salt));
+                if field(ui, Input::search(&mut self.query), id, &mut self.focus).changed() {
+                    self.selected = 0;
+                    self.top = true;
+                }
+                ui.add_space(4.0);
+                None
+            }
+            Mode::Sort => {
+                let chosen = guide(ui, sorts);
+                ui.add_space(4.0);
+                chosen.and_then(|n| sorts[n].0.chars().next())
+            }
         }
-        let id = Id::unique(("search", salt));
-        if field(ui, Input::search(&mut self.query), id, &mut self.focus).changed() {
-            self.selected = 0;
-            self.top = true;
-        }
-        ui.add_space(4.0);
     }
 
-    /// The sort guide, above the list, while sorting. Returns the entry that was clicked.
-    pub fn sort_list(&mut self, ui: &mut Ui, entries: &[Entry]) -> Option<usize> {
-        if self.mode != Mode::Sort {
-            return None;
-        }
-        let chosen = guide(ui, entries);
-        ui.add_space(4.0);
-        chosen
+    /// There is a search text to filter by.
+    pub fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    /// The indices of the items the search matches, best first; `None` while there is nothing to search for.
+    pub fn matches<S: AsRef<str>>(&self, items: impl Iterator<Item = S>) -> Option<Vec<usize>> {
+        self.searching().then(|| library::fuzzy(items, &self.query))
+    }
+
+    /// The item to mark: the highlighted one, if the page shows its highlight (`focused`) and is not being sorted.
+    pub fn highlighted(&self, focused: bool) -> Option<usize> {
+        (focused && self.mode != Mode::Sort).then_some(self.selected)
     }
 
     /// Applies the moves that came in since the last frame to a list of `len` items in rows of `cols`.
@@ -212,9 +235,13 @@ impl Prompt {
 
 /// What the keyboard asks of a list this frame (see `Prompt::frame`).
 pub struct Frame {
+    /// The highlighted item, after this frame's moves.
     pub selected: usize,
+    /// Play it.
     pub enter: bool,
+    /// Scroll back to the first item.
     top: bool,
+    /// Scroll the highlighted item into view.
     reveal: bool,
 }
 

@@ -25,7 +25,9 @@ pub trait Source {
     fn library(&mut self) -> Result<Vec<Album>>;
     /// The names of the stored playlists.
     fn playlists(&mut self) -> Result<Vec<String>>;
+    /// What is playing, and how far along it is.
     fn status(&mut self) -> Result<Status>;
+    /// The songs queued up, in play order.
     fn queue(&mut self) -> Result<Vec<Track>>;
     /// Carries out one command.
     fn run(&mut self, cmd: Cmd) -> Result<()>;
@@ -44,11 +46,13 @@ pub fn art(cfg: &Config) -> Art {
 /// What the worker thread publishes for the UI to read every frame.
 #[derive(Default)]
 pub struct Shared {
+    /// The library, shared so that a frame does not copy it.
     pub albums: Arc<Vec<Album>>,
     pub queue: Vec<Track>,
     /// The names of the stored playlists.
     pub playlists: Vec<String>,
     pub status: Option<Status>,
+    /// Why there is no connection, while there is none.
     pub error: Option<String>,
 }
 

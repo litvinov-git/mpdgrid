@@ -11,7 +11,7 @@ Only this egui version is developed; the `qt` and `slint` branches are frozen (`
 ```sh
 cargo build --release          # binary: target/release/mpdgrid
 cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
-cargo test --release           # 7 unit tests (cli, config, state, view)
+cargo test --release           # 9 unit tests (cli, config, layout, pages, state, view)
 cargo clippy --release         # keep it at zero warnings
 cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ```
@@ -26,6 +26,8 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ## What it does
 - **Albums**: a grid of every album (a folder of the MPD library) with cover, name and artist. Sort (`s`), fuzzy search (`f`).
 - **Now playing**: the playing album's cover and the **queue** (not a stored playlist). Sort (`s`), fuzzy search (`f`).
+- The split view's sides can be swapped (config `now_playing_right`, `now_playing_bottom`); Now playing's panel shrinks to
+  fit its cover (`layout.rs`).
 - **Playbar** at the bottom of everything: progress line (the bar's top edge, click/drag to seek), prev/play-pause/next,
   song name, time. Clicking the bar switches the focus.
 - **Options** (`;`): a pane that replaces Now playing, with the cover, the options (on top) and a list of the item's details
@@ -34,7 +36,7 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 - **Media controls** (MPRIS): `playerctl`, media keys and panels see and control the player, also while the window is hidden.
 
 ### Layout model: view, focus, item
-- `View` (`v`): `Split` (Now playing left or top, albums the rest) or `Single` (one page). Remembered.
+- `View` (`v`): `Split` (Now playing left or top, or right or bottom by config; albums the rest) or `Single` (one page). Remembered.
 - `Focus`: which page the keys act on, **always one of the two**; Tab or the pointer moving over a panel changes it. In the
   single view also the page shown.
 - `Prompt::item`: whether that page has a highlighted item (each page its own). **Esc** closes what is open, then drops it; a
@@ -55,6 +57,7 @@ main.rs ── cli, config ── eframe::run_native ── app::App
 App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) ──► playbar + pages ──► options
 backend: worker thread (polls a Source, runs Cmds, serves mpris::Media) ◄── Cmd channel ── UI
 backend/mpd.rs: the Source for MPD          player.rs: Track, Status, Cmd      covers: loader threads + disk cache
+layout.rs: margins, and the side and size of the Now playing panel
 pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight)
 pages/widgets: the key guide and the two-column list, shared by sort, options and keybinds (pages/help)
 pages/options: Options state machine + the pane
@@ -95,7 +98,7 @@ pages/options: Options state machine + the pane
   `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
 - State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
 - Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
-- Sequence pitfalls: Tab with the focus off only turns it back on (it does not switch pages); two Tabs return to the albums.
+- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); two Tabs return to the albums.
 
 ## Decisions and gotchas learned
 - **Renderer**: eframe with **glow** (`default-features = false`, features `glow wayland x11 default_fonts clipboard accesskit`).
@@ -115,15 +118,13 @@ pages/options: Options state machine + the pane
   `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` avoids it (not applied by default).
 
 ## Known gaps and ideas
-- `README.md` numbers are stale: it says "~100 ms to a window" (now about 120 ms) and "~1100 lines" (now about 2,600 with tests
-  and comments); its "What next" mentions keybinds and Android.
+- The README screenshots predate the wider margins and the fitted Now playing panel.
 - Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
   playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
-- Not verified by hand: mouse clicks on key guide entries, the options pane in the single view with no song playing.
+- Not verified by hand: the options pane in the single view with no song playing.
 - Planned and wished-for work (playlists, other backends, an Android build, a desktop icon, whole rows in the
   grid) is in `ROADMAP.md`.
 
-## History (newest first, see `git log`)
-Options pane, focus/view model, search/sort/options keys, FastFrame components, glow renderer, CLI, README and desktop file. The
-last work (a refactor into `Prompt::frame`/`Env`/`Target::files`, module split `prompt`/`options`/`widgets`, rustfmt, doc comments,
-`docs/`, this file) may be uncommitted: check `git status`.
+## History
+See `git log`. In outline: grid and queue, FastFrame components, the focus/view model, the options pane, the `Source`
+backend and MPRIS, one highlight for keys and pointer, then layout polish and `UI.md`.

@@ -1,7 +1,7 @@
 //! The keybinds, as a pane that takes Now playing's place like the options do, laid out the same way.
 
+use super::list_size;
 use super::widgets::list;
-use super::{LIST_TEXT, text_size};
 use crate::config::Keys;
 use egui::Ui;
 
@@ -26,6 +26,6 @@ pub fn show(ui: &mut Ui, k: &Keys, np_scale: f32) {
     ]
     // Typed characters show as capitals, as on the keys.
     .map(|(key, what)| (if key.len() == 1 { key.to_uppercase() } else { key.to_string() }, what.to_string()));
-    let size = text_size(ui, np_scale) * LIST_TEXT;
+    let size = list_size(ui, np_scale);
     list(ui, &rows, size, true);
 }

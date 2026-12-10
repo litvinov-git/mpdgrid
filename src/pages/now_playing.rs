@@ -2,9 +2,9 @@
 //! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
 use super::options::Target;
-use super::prompt::{Mode, Out, Prompt};
+use super::prompt::{FLIP, Out, Prompt};
 use super::widgets::{Entry, entry, row, rows, soft};
-use super::{Env, LIST_TEXT, WIDE_LIST, cover_page, fmt_time, heading, text_size};
+use super::{Env, WIDE_LIST, cover_page, fmt_time, heading, list_size, text_size};
 use crate::{
     backend::Backend,
     config::Keys,
@@ -13,21 +13,22 @@ use crate::{
     player::{Cmd, Track},
 };
 use egui::{Event, Ui};
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The queue page's state: the prompts and the highlight (in `prompt`), and the last sort used, which the sort guide
 /// underlines. Nothing used yet counts as "number", the order an album is queued in.
 #[derive(Default)]
 pub struct State {
     pub prompt: Prompt,
+    /// The last order picked was random, not by number.
     random: bool,
+    /// The queue was flipped since that order was picked.
     flipped: bool,
 }
 
 impl State {
     /// The highlight starts on the song that is playing.
     pub fn focus_playing(&mut self, position: usize) {
-        if self.prompt.query.trim().is_empty() {
+        if !self.prompt.searching() {
             self.prompt.selected = position;
             self.prompt.reveal = true;
         }
@@ -51,7 +52,7 @@ impl State {
             return;
         }
         match letter {
-            'f' => self.flipped = !self.flipped,
+            FLIP => self.flipped = !self.flipped,
             _ => (self.random, self.flipped) = (letter == 'r', false),
         }
         self.prompt.done_sorting();
@@ -76,13 +77,8 @@ fn reorder(letter: char, queue: &[Track], playing: Option<usize>, backend: &Back
     match letter {
         'n' => songs.sort_by_key(|s| (number(s, "Disc"), number(s, "Track"), s.file.clone())),
         'r' => {
-            let seed =
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-            songs.sort_by_cached_key(|s| {
-                let mut h = DefaultHasher::new();
-                (seed, s.id).hash(&mut h);
-                h.finish()
-            });
+            let seed = library::seed();
+            songs.sort_by_cached_key(|s| library::shuffled(seed, s.id));
             // What plays now stays first; the others follow in the shuffled order.
             if let Some(i) =
                 playing.and_then(|p| queue.get(p)).and_then(|now| songs.iter().position(|s| s.id == now.id))
@@ -91,7 +87,7 @@ fn reorder(letter: char, queue: &[Track], playing: Option<usize>, backend: &Back
                 songs.insert(0, now);
             }
         }
-        'f' => songs.reverse(),
+        FLIP => songs.reverse(),
         _ => return false,
     }
     backend.send(Cmd::Order(songs.iter().map(|s| s.id).collect()));
@@ -129,17 +125,12 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
 
     let playing = env.playing;
     // The search field and the sort list are there only while open, above the songs.
-    st.prompt.search_field(ui, "queue");
     let entries = st.sort_entries();
-    if let Some(n) = st.prompt.sort_list(ui, &entries) {
-        st.sort(SORTS[n].0.chars().next().unwrap(), queue, playing, backend);
+    if let Some(letter) = st.prompt.controls(ui, "queue", &entries) {
+        st.sort(letter, queue, playing, backend);
     }
     // The rows shown: every song in the queue's order, or the matches of a search, best first.
-    let visible: Vec<usize> = if st.prompt.query.trim().is_empty() {
-        (0..queue.len()).collect()
-    } else {
-        library::fuzzy(queue.iter().map(haystack), &st.prompt.query)
-    };
+    let visible = st.prompt.matches(queue.iter().map(haystack)).unwrap_or_else(|| (0..queue.len()).collect::<Vec<_>>());
 
     // The arrows move the highlight, Enter plays the highlighted song (and closes the search).
     let keys = st.prompt.frame(visible.len(), 1);
@@ -159,9 +150,9 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
     );
 
     // The songs are a little smaller than the heading above them, and much bigger when the pane is wide.
-    let song_size = size * LIST_TEXT * if wide { WIDE_LIST } else { 1.0 };
+    let song_size = list_size(ui, env.np_scale) * if wide { WIDE_LIST } else { 1.0 };
     let list = keys.scroll(rows(visible.len(), song_size));
-    let cursor = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
+    let cursor = st.prompt.highlighted(focused);
     list.show(ui, |ui, i| {
         let song = visible[i];
         let s = &queue[song];
@@ -186,7 +177,9 @@ fn song_row(ui: &mut Ui, size: f32, n: usize, title: &str, len: &str, playing: b
         (false, false) => None,
     };
     let color = if playing { v.text_color() } else { soft(ui) };
-    let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), size * 3.2, fill);
+    // Room for the duration: wider for a song of an hour or more.
+    let trail_w = size * 0.64 * len.len().max(5) as f32;
+    let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), trail_w, fill);
     let (font, weak) = (egui::FontId::monospace(size), ui.visuals().weak_text_color());
     ui.painter().text(trail.right_center(), egui::Align2::RIGHT_CENTER, len, font, weak);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)

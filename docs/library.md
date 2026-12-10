@@ -17,8 +17,9 @@ the order stays put until it is picked again). `apply(list, reverse, seed)` sort
 
 ## Searching
 `fuzzy(items, query)` returns the indices of the items that match, best first, using `nucleo-matcher` (smart case; several
-words are separate patterns). `search(albums, query)` applies it to each album's "artist title year". The queue page uses
-`fuzzy` too.
+words are separate patterns). Both pages call it through `Prompt::matches`; an album is matched
+against its `search` text, "artist title year".
 
 ## Helpers
+`seed()` and `shuffled(seed, item)` give both pages their random order.
 `cover_of(albums, track)` is a song's cover: its album's, else its own embedded art.

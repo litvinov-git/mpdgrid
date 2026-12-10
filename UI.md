@@ -40,7 +40,8 @@ Dark only. Corner radius 0 everywhere.
 
 ### Fonts
 - The **desktop's own UI font**, with installed fallbacks for other scripts, using the desktop's hinting and anti-aliasing.
-- Durations and times are **monospace**, so they line up and do not jitter.
+- Durations and times are **monospace**, so they line up and do not jitter. Every time reads `3:07`, or `1:12:30` from an
+  hour on, wherever it is shown.
 - Neighbouring elements use matching sizes; a mismatch of font sizes within one element is a bug.
 
 ### Scale
@@ -52,7 +53,9 @@ Dark only. Corner radius 0 everywhere.
 - **Page margin: 15 pt** around the pages (`MARGIN`). The same distance separates the two panels, both side by side and
   stacked. Measured on screen, the outer edges and the gap between the panels look equal.
 - Gap between album covers: egui's item spacing (8 pt), smaller than the page margin on purpose.
-- With a song playing the pages have **no bottom margin**: content scrolls right down to the progress line.
+- With a song playing the pages have **no bottom margin**: content scrolls right down to the progress line. The one
+  exception is Now playing at the bottom of a tall window, which keeps the margin under its cover.
+- The same margins apply in every view: the grid's right edge matches its left in split, single and without a song.
 
 ## 3. Layout
 
@@ -76,7 +79,7 @@ page margin between its content and the playbar.
   cover**, so the space under the cover equals the space above it. No empty band between cover and grid.
 - Tall and narrow window (cover above the songs): the panel keeps half the height.
 - The panels cannot be resized and have no line between them.
-- The first row of albums lines up with the top of the Now playing cover.
+- Side by side or with Now playing on top, the first row of albums lines up with the page margin like the cover does.
 
 ### Single view
 The focused page alone. Tab switches the page.
@@ -170,7 +173,7 @@ At the bottom of the whole window, in every view, whenever there is a current so
   focus** (in the single view: switches the page).
 
 ### Time
-`elapsed / total`, monospace, muted, at the right edge.
+`elapsed / total`, monospace, muted, at the right edge. The name gets whatever room the time leaves.
 
 ## 8. Search (`f`)
 - A field **above the list of the focused page**; no top bar, no box, no placeholder, with the search icon of the
@@ -189,7 +192,7 @@ At the bottom of the whole window, in every view, whenever there is a current so
 - The **current choice is underlined** (not coloured or filled).
 - Too narrow for one line: entries are **split evenly** over as few lines as fit, as a centred grid whose keycaps align in
   columns. Never "as many as fit, then the remainder".
-- Entries are clickable, with a pointer cursor.
+- Entries are clickable, with a pointer cursor. **A click does exactly what the key does.**
 
 ## 10. Sort (`s`)
 - A key guide above the list, in the same place as the search field. The list takes **letters only** (no arrows, no
@@ -251,18 +254,32 @@ An action done closes the pane.
 
 Letters inside the sort list and the options are fixed.
 
-## 14. Outside the window
+## 14. Settings that change the interface
+| Config key | Default | Effect |
+| --- | --- | --- |
+| `now_playing_right` | false | split view, wide window: Now playing on the right |
+| `now_playing_bottom` | false | split view, tall window: Now playing at the bottom |
+| `now_playing_scale` | 1.0 | size of Now playing's text |
+| `ui_scale` | unset | zoom; unset remembers the last Ctrl +/- |
+| `mouse_focus` | true | the pointer focuses and highlights |
+| `[keys]` | section 13 | the single-character keys |
+
+The config is read at start.
+
+## 15. Outside the window
 - Media controls (`playerctl`, media keys, panels) work, also while the window is hidden.
 - A desktop entry launches the app.
 
-## 15. Checking a UI change
-- Look at it: split wide, split tall (both arrangements of the top panel), single, a small window, and a second UI scale.
+## 16. Checking a UI change
+- Look at it: split wide and tall (also with the sides swapped, and both arrangements of the tall panel), single, a small
+  window, and a second UI scale.
 - Compare facing gaps and edges in pixels, not by eye alone.
 - Check with no song playing, with a search that matches nothing, and with long titles.
 - Say what was not checked.
 
-## 16. Known weak spots (not decided)
+## 17. Known weak spots (not decided)
 - The highlight outline on an album is hard to see on a light cover.
-- With a short queue the area under the songs is empty; the left panel of a wide window can leave space under the list.
+- With a short queue the area under the songs is empty.
+- In the narrow side panel long values in the options list are cut off.
 - A search with no matches shows an empty page with no message.
 - Only the first 9 playlists are reachable; a playlist name MPD refuses fails silently.

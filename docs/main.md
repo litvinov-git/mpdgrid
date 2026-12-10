@@ -16,5 +16,5 @@ The entry point. It reads the command line and the config, then opens the window
 ## Notes
 - eframe is built with the **glow** (OpenGL) renderer, not wgpu (see `Cargo.toml`): wgpu's Vulkan path left the window blank
   on Hyprland until the pointer moved.
-- The module list at the top is the whole program: `app`, `backend`, `cli`, `config`, `covers`, `library`, `mpris`, `player`, `pages`,
+- The module list at the top is the whole program: `app`, `backend`, `cli`, `config`, `covers`, `layout`, `library`, `mpris`, `player`, `pages`,
   `playbar`, `state`, `theme`, `view`.

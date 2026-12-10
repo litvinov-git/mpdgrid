@@ -1,9 +1,9 @@
 //! Album grid: click an album to play it. Search, sort and the options of an album open in place.
 
 use super::Env;
+use super::draw_cover;
 use super::options::Target;
-use super::paint_cover;
-use super::prompt::{Mode, Out, Prompt};
+use super::prompt::{FLIP, Out, Prompt};
 use super::widgets::entry;
 use crate::{
     backend::Backend,
@@ -24,13 +24,12 @@ const TEXT_H: f32 = 48.0;
 /// Width left unused when sizing the covers (see `show`).
 pub const SPARE: f32 = 2.0;
 
-/// The letter in the sort list that flips (reverses) the current order.
-const FLIP: &str = "f";
-
 /// The album grid's state: the prompts and the highlight (in `prompt`), and the sort order.
 pub struct State {
     pub prompt: Prompt,
+    /// The order of the grid while nothing is searched for.
     sort: Sort,
+    /// That order is flipped.
     reverse: bool,
     /// Picks the order of the random sort.
     seed: u64,
@@ -51,30 +50,21 @@ impl Default for State {
 impl State {
     /// Feeds one input event: the keys that open the prompts, and the letters of the sort list.
     pub fn handle(&mut self, event: &Event, keys: &Keys) {
-        match self.prompt.handle(event, keys) {
-            Out::Sort(c) if c.to_string() == FLIP => self.toggle_reverse(),
-            Out::Sort(c) => {
-                if let Some(sort) = Sort::from_key(c) {
-                    self.pick(sort);
-                }
-            }
-            Out::None => {}
+        if let Out::Sort(c) = self.prompt.handle(event, keys) {
+            self.sort(c);
         }
     }
 
-    /// Sorts by `sort`, unflipped (a random order is shuffled anew each time it is picked), and closes the sort list.
-    fn pick(&mut self, sort: Sort) {
-        self.sort = sort;
-        self.reverse = false;
-        // A new shuffle each time the random order is picked.
-        self.seed =
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        self.prompt.done_sorting();
-    }
-
-    /// Flips the order the other way round and closes the sort list.
-    fn toggle_reverse(&mut self) {
-        self.reverse = !self.reverse;
+    /// A sort letter: flips the order, or sorts anew, unflipped (a random order is shuffled again each time). Closes the
+    /// sort list.
+    fn sort(&mut self, letter: char) {
+        if letter == FLIP {
+            self.reverse = !self.reverse;
+        } else if let Some(sort) = Sort::from_key(letter) {
+            (self.sort, self.reverse, self.seed) = (sort, false, library::seed());
+        } else {
+            return;
+        }
         self.prompt.done_sorting();
     }
 }
@@ -85,21 +75,18 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     // The folder of the song that is playing: where the options go when no album is highlighted.
     let playing = env.current().and_then(|s| Path::new(&s.file).parent().map(|p| p.to_string_lossy().into_owned()));
     // The search field and the sort list are there only while open, above the grid.
-    st.prompt.search_field(ui, "albums");
     let sorts = Sort::ALL.iter().map(|s| entry(&s.key().to_string(), s.label(), *s == st.sort));
-    let entries: Vec<_> = sorts.chain([entry(FLIP, "flip", st.reverse)]).collect();
-    if let Some(n) = st.prompt.sort_list(ui, &entries) {
-        match Sort::ALL.get(n) {
-            Some(sort) => st.pick(*sort),
-            None => st.toggle_reverse(),
-        }
+    let entries: Vec<_> = sorts.chain([entry(&FLIP.to_string(), "flip", st.reverse)]).collect();
+    if let Some(letter) = st.prompt.controls(ui, "albums", &entries) {
+        st.sort(letter);
     }
-    let list: Vec<&Album> = if st.prompt.query.trim().is_empty() {
-        let mut all: Vec<&Album> = albums.iter().collect();
-        st.sort.apply(&mut all, st.reverse, st.seed);
-        all
-    } else {
-        library::search(albums, &st.prompt.query)
+    let list: Vec<&Album> = match st.prompt.matches(albums.iter().map(|a| a.search.as_str())) {
+        Some(found) => found.into_iter().map(|i| &albums[i]).collect(),
+        None => {
+            let mut all: Vec<&Album> = albums.iter().collect();
+            st.sort.apply(&mut all, st.reverse, st.seed);
+            all
+        }
     };
 
     // Covers grow from MIN_COVER so the columns fill the width; the grid then lays out only the rows in view.
@@ -130,7 +117,7 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     );
 
     let grid = keys.scroll(VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false)));
-    let highlighted = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
+    let highlighted = st.prompt.highlighted(focused);
     grid.show(ui, |ui, i| {
         let cover = cell(ui, list[i], side, highlighted == Some(i), covers);
         st.prompt.point(env.pointed, &cover, i);
@@ -143,11 +130,9 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
 
 /// A cover with the album name and the artist under it, filling the cell the grid gives it.
 fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-    let tex = covers.get(ui.ctx(), &a.cover, thumb_px(ui, side));
-    paint_cover(ui, rect, tex);
+    let resp = draw_cover(ui, &a.cover, side, thumb_px(ui, side), Sense::click(), covers);
     if highlighted {
-        ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(resp.rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
     }
     ui.add_space(6.0); // air between the cover and the album name
     ui.add(egui::Label::new(RichText::new(&a.name).strong()).truncate());

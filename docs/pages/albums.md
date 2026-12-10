@@ -3,11 +3,12 @@
 The album grid.
 
 ## State
-`State { prompt: Prompt, sort, reverse, seed }`. `handle(event, keys)` passes an event to the prompt and applies a sort letter
-(`a`, `t`, `y`, `n`, `r`; `f` flips). `pick` and `toggle_reverse` close the sort list; `pick` also undoes the flip, and picking `Random` reshuffles.
+`State { prompt: Prompt, sort, reverse, seed, played }` (`played` tells the app the queue was replaced). `handle(event, keys)` passes an event to the prompt. `sort(letter)` applies a sort
+letter, typed or clicked (`a`, `t`, `y`, `n`, `r`; `f` flips), and closes the sort list; a new sort undoes the flip, and
+`Random` reshuffles.
 
 ## `show(ui, state, focused, env, covers, backend)`
-1. The search field and the sort list, drawn above the grid only while open (`Prompt::field`, `Prompt::sort_list`).
+1. The search field and the sort list, drawn above the grid only while open (`Prompt::controls`).
 2. The list: every album in the sort order, or, with a search, the fuzzy matches best first.
 3. The columns: as many as fit `MIN_COVER` (180 pt); the covers are then stretched to fill the row, less `SPARE` (2 pt): FastFrame counts the columns again
    from the width inside its scroll area, which can be slightly narrower and would drop a column on an exact fit.

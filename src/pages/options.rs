@@ -2,7 +2,7 @@
 //! place of Now playing and shows the cover and the details of the album or song, with the options below.
 
 use super::widgets::{GUIDE_TEXT, capitalized, entry, field, guide, list};
-use super::{Env, LIST_TEXT, cover_page, fmt_time, heading, text_size};
+use super::{Env, cover_page, fmt_time, heading, list_size, text_size};
 use crate::{
     backend::Backend,
     covers::{Cover, Covers},
@@ -44,6 +44,9 @@ enum Stage {
     Name,
 }
 
+/// The first step's entries: the key and what it does.
+const MENU: [(&str, &str); 3] = [("a", "add to"), ("q", "queue"), ("n", "new")];
+
 /// The album or song the options are for.
 #[derive(Clone)]
 pub enum Target {
@@ -74,8 +77,11 @@ pub struct Options {
 
 /// What an event did to the options.
 pub enum Step {
+    /// Stay open (perhaps at another step).
     Stay,
+    /// Close without doing anything.
     Close,
+    /// Carry this out, then close.
     Do(Action),
 }
 
@@ -94,32 +100,14 @@ impl Options {
     pub fn handle(&mut self, event: &Event, close: &str, playlists: &[String]) -> Step {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
         let text = if let Event::Text(t) = event { Some(t.to_lowercase()) } else { None };
+        let back = pressed(Key::Escape) || text.as_deref() == Some(close);
         match self.stage {
-            Stage::Menu if pressed(Key::Escape) || text.as_deref() == Some(close) => Step::Close,
-            Stage::Menu => match text.as_deref() {
-                Some("a") => {
-                    self.stage = Stage::Playlists;
-                    Step::Stay
-                }
-                Some("q") => Step::Do(Action::Queue),
-                Some("n") => {
-                    self.stage = Stage::Name;
-                    self.focus = true;
-                    Step::Stay
-                }
-                _ => Step::Stay,
-            },
-            Stage::Playlists if pressed(Key::Escape) || text.as_deref() == Some(close) => {
+            Stage::Menu if back => Step::Close,
+            Stage::Playlists if back => {
                 self.stage = Stage::Menu;
                 Step::Stay
             }
-            Stage::Playlists => {
-                let index = text.and_then(|t| t.parse::<usize>().ok()).and_then(|d| d.checked_sub(1));
-                match index.and_then(|i| playlists.get(i)) {
-                    Some(name) => Step::Do(Action::AddTo(name.clone())),
-                    None => Step::Stay,
-                }
-            }
+            // The name field takes the letters.
             Stage::Name if pressed(Key::Escape) => {
                 self.stage = Stage::Menu;
                 self.name.clear();
@@ -129,40 +117,51 @@ impl Options {
                 Step::Do(Action::New(self.name.trim().to_string()))
             }
             Stage::Name => Step::Stay,
+            _ => text.map_or(Step::Stay, |key| self.pick(&key, playlists)),
         }
+    }
+
+    /// Picks the entry of the current step that `key` stands for: typed, or clicked in the guide.
+    fn pick(&mut self, key: &str, playlists: &[String]) -> Step {
+        match (self.stage, key) {
+            (Stage::Menu, "a") => self.stage = Stage::Playlists,
+            (Stage::Menu, "q") => return Step::Do(Action::Queue),
+            (Stage::Menu, "n") => (self.stage, self.focus) = (Stage::Name, true),
+            (Stage::Playlists, _) => {
+                let index = key.parse::<usize>().ok().and_then(|d| d.checked_sub(1));
+                if let Some(name) = index.and_then(|i| playlists.get(i)) {
+                    return Step::Do(Action::AddTo(name.clone()));
+                }
+            }
+            _ => {}
+        }
+        Step::Stay
     }
 }
 
 /// The options of this step as a key guide (or the new playlist's name field). Returns what a click chose.
 fn actions(ui: &mut Ui, options: &mut Options, playlists: &[String]) -> Option<Action> {
-    let menu = || [("a", "add to"), ("q", "queue"), ("n", "new")].map(|(key, name)| entry(key, name, false));
-    match options.stage {
-        Stage::Menu => match guide(ui, &menu()) {
-            Some(0) => options.stage = Stage::Playlists,
-            Some(1) => return Some(Action::Queue),
-            Some(2) => {
-                options.stage = Stage::Name;
-                options.focus = true;
-            }
-            _ => {}
-        },
+    let entries: Vec<_> = match options.stage {
+        Stage::Menu => MENU.map(|(key, name)| entry(key, name, false)).into(),
         Stage::Playlists if playlists.is_empty() => {
             ui.vertical_centered(|ui| ui.label(egui::RichText::new("No playlists yet").size(GUIDE_TEXT).weak()));
+            return None;
         }
+        // A playlist's name is shown as it is, not capitalized like the other entries.
         Stage::Playlists => {
-            // A playlist's name is shown as it is, not capitalized like the other entries.
-            let shown: Vec<_> =
-                playlists.iter().take(9).enumerate().map(|(i, p)| ((i + 1).to_string(), p.clone(), false)).collect();
-            if let Some(i) = guide(ui, &shown) {
-                return Some(Action::AddTo(playlists[i].clone()));
-            }
+            playlists.iter().take(9).enumerate().map(|(i, p)| ((i + 1).to_string(), p.clone(), false)).collect()
         }
         Stage::Name => {
             let name = Input::new(&mut options.name).placeholder("New playlist name").align(egui::Align::Center);
             field(ui, name, Id::unique("new-playlist"), &mut options.focus);
+            return None;
         }
+    };
+    let clicked = guide(ui, &entries)?;
+    match options.pick(&entries[clicked].0, playlists) {
+        Step::Do(action) => Some(action),
+        _ => None,
     }
-    None
 }
 
 /// What the pane says about the item: its cover, a title and a subtitle, and labelled details.
@@ -200,12 +199,6 @@ fn rows<'a>(tags: impl Iterator<Item = &'a (String, String)>, skip: &[&str]) -> 
     rows
 }
 
-/// A length in seconds: `3:07`, or `1:12:30` from an hour on.
-fn length(secs: f64) -> String {
-    let s = secs.max(0.0) as u64;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { fmt_time(secs) }
-}
-
 /// The details of `target`, from the library and the queue.
 fn item(target: &Target, albums: &[Album], queue: &[Track]) -> Item {
     match target {
@@ -216,7 +209,7 @@ fn item(target: &Target, albums: &[Album], queue: &[Track]) -> Item {
                 details.extend(rows(a.tags.iter(), &["Duration", "Added"]));
                 details.extend([
                     ("Songs".to_string(), a.files.len().to_string()),
-                    ("Length".to_string(), length(a.length)),
+                    ("Length".to_string(), fmt_time(a.length)),
                     ("Added".to_string(), a.added.chars().take(10).collect()),
                     ("Path".to_string(), a.dir.clone()),
                 ]);
@@ -240,7 +233,7 @@ fn item(target: &Target, albums: &[Album], queue: &[Track]) -> Item {
             if let Some((position, s)) = song {
                 // Every tag the file has (the title and the artist are the heading), then what MPD knows about it.
                 details.extend(rows(s.tags.iter(), &["Title", "Duration", "Time"]));
-                details.push(("Length".to_string(), s.duration.map_or(String::new(), |d| length(d.as_secs_f64()))));
+                details.push(("Length".to_string(), s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()))));
                 details.push(("Modified".to_string(), s.modified.chars().take(10).collect()));
                 details.push(("In the queue".to_string(), format!("{} of {}", position + 1, queue.len())));
             }
@@ -266,6 +259,6 @@ fn details(ui: &mut Ui, item: &Item, options: &mut Options, env: &Env) -> Option
     ui.add_space(size * 0.3);
     let chosen = actions(ui, options, env.playlists);
     ui.add_space(size * 0.3);
-    list(ui, &item.details, size * LIST_TEXT, false);
+    list(ui, &item.details, list_size(ui, env.np_scale), false);
     chosen
 }

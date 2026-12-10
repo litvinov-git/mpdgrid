@@ -12,4 +12,5 @@ The bar at the bottom: a progress line, three buttons, the song name and the tim
 - The **buttons** (previous, play/pause, next) are drawn with shapes (`Icon`, `paint_icon`), because FastFrame's icon set has
   no skip icons.
 - The **time** is monospace, so it does not jitter as the digits change.
-- Constants: `ROW_H` (row height), `TIME_W` (room kept for the time).
+- The time is measured each frame and the name gets the room that is left, so times with hours fit.
+- Constant: `ROW_H` (row height).

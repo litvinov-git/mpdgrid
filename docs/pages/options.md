@@ -7,9 +7,10 @@ The options of an item (add to a stored playlist, queue it, start a new playlist
 - `Action`: `Queue`, `AddTo(name)`, `New(name)`; `run(target, albums, backend)` sends the matching `Cmd`.
 - `Options { target, stage, name, focus }`: a small state machine. Stages: `Menu` (A add to, Q queue, N new), `Playlists`
   (1 to 9 pick a stored playlist), `Name` (a text field; Enter creates). `handle(event, close_key, playlists)` returns a
-  `Step` (`Stay`, `Close` or `Do(action)`); Esc and the options key step back or close. `swallows_keys()` is true while no
+  `Step` (`Stay`, `Close` or `Do(action)`); Esc and the options key step back or close. `pick(key, playlists)` chooses an
+  entry, for a typed key and a clicked one alike. `swallows_keys()` is true while no
   text field is open (the app then hides the typed keys from other widgets).
-- `actions(ui, inset, options, playlists)`: the current stage as a key guide (`widgets.md`), or the new playlist's name field;
+- `actions(ui, options, playlists)`: the current stage as a key guide (`widgets.md`), or the new playlist's name field;
   returns what a click chose.
 
 ## The pane (`show`)

@@ -30,7 +30,7 @@ cargo run --release
 
 On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`.
 
-The window shows Now playing and the albums side by side. One of them has the focus (move the pointer over the other, or press `Tab`), and the keys act on it.
+The window shows Now playing and the albums side by side (stacked in a tall window); `now_playing_right` and `now_playing_bottom` in the config swap which side is which. One of them has the focus (move the pointer over the other, or press `Tab`), and the keys act on it.
 
 ### Keys
 | Key | What it does |

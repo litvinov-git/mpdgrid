@@ -23,7 +23,7 @@ pub struct Album {
     pub length: f64,
     pub cover: Cover,
     /// "artist album year", lowercase: what a search matches against.
-    search: String,
+    pub search: String,
 }
 
 /// The indices of the items matching `query` loosely (its letters in order, as in a fuzzy finder), best match first.
@@ -41,9 +41,16 @@ pub fn fuzzy<S: AsRef<str>>(items: impl Iterator<Item = S>, query: &str) -> Vec<
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
-/// The albums matching `query`, best match first.
-pub fn search<'a>(albums: &'a [Album], query: &str) -> Vec<&'a Album> {
-    fuzzy(albums.iter().map(|a| a.search.as_str()), query).into_iter().map(|i| &albums[i]).collect()
+/// A new seed for a random order: the time.
+pub fn seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
+}
+
+/// Where `item` falls in the random order that `seed` picks.
+pub fn shuffled(seed: u64, item: impl Hash) -> u64 {
+    let mut h = DefaultHasher::new();
+    (seed, item).hash(&mut h);
+    h.finish()
 }
 
 /// The orders the album grid can be sorted in.
@@ -94,11 +101,7 @@ impl Sort {
             Sort::Title => v.sort_by_cached_key(|a| a.name.to_lowercase()),
             Sort::Year => v.sort_by_cached_key(|a| (a.year.clone(), a.artist.to_lowercase(), a.name.to_lowercase())),
             Sort::Added => v.sort_by(|a, b| b.added.cmp(&a.added)),
-            Sort::Random => v.sort_by_cached_key(|a| {
-                let mut h = DefaultHasher::new();
-                (seed, &a.dir).hash(&mut h);
-                h.finish()
-            }),
+            Sort::Random => v.sort_by_cached_key(|a| shuffled(seed, &a.dir)),
         }
         if reverse {
             v.reverse();
