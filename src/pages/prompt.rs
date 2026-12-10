@@ -1,5 +1,5 @@
-//! What the album grid and the queue have in common: the search field, the sort list and the options of an item
-//! (add to a playlist, queue, new playlist), all drawn in place and driven by single keys.
+//! What the album grid and the queue have in common: the search field and the sort list, drawn in place above the
+//! items and driven by single keys, and the options of an item (add to a playlist, queue, new playlist).
 
 use crate::{backend::{Backend, Cmd}, config::Keys, view::Nav};
 use egui::{Align, Event, Id, Key, Layout, Rect, RichText, Sense, Ui, UiBuilder, vec2};
@@ -46,26 +46,42 @@ enum Stage {
     Name,
 }
 
-/// The options of an item, open in the item's place.
+/// The album or song the options are for.
+#[derive(Clone)]
+pub enum Target {
+    /// An album, by its folder in the library.
+    Album(String),
+    /// A song, by its file in the library.
+    Song(String),
+}
+
+/// The options of an item: what to do with it, one step at a time.
 pub struct Options {
+    pub target: Target,
     stage: Stage,
     name: String,
     /// The name field has just opened and takes the keyboard.
     focus: bool,
 }
 
-enum Step {
+pub enum Step {
     Stay,
     Close,
     Do(Action),
 }
 
 impl Options {
-    fn new() -> Self {
-        Self { stage: Stage::Menu, name: String::new(), focus: false }
+    pub fn new(target: Target) -> Self {
+        Self { target, stage: Stage::Menu, name: String::new(), focus: false }
     }
 
-    fn handle(&mut self, event: &Event, close: &str, playlists: &[String]) -> Step {
+    /// Options are open and no text field is: no key should reach a widget behind them.
+    pub fn swallows_keys(&self) -> bool {
+        self.stage != Stage::Name
+    }
+
+    /// One key event: a letter picks an option, Escape (or the options key) steps back or closes.
+    pub fn handle(&mut self, event: &Event, close: &str, playlists: &[String]) -> Step {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
         let text = if let Event::Text(t) = event { Some(t.to_lowercase()) } else { None };
         match self.stage {
@@ -110,8 +126,6 @@ pub enum Out {
     None,
     /// A letter in the sort list.
     Sort(char),
-    /// An option was chosen.
-    Do(Action),
 }
 
 /// The state both pages share: which prompt is open, the search text, the highlighted item and the moves waiting.
@@ -128,37 +142,23 @@ pub struct Prompt {
     pub top: bool,
     /// Scroll the highlight into view this frame.
     pub reveal: bool,
-    pub options: Option<Options>,
 }
 
 impl Default for Prompt {
     fn default() -> Self {
-        Self { mode: Mode::Idle, query: String::new(), focus: false, selected: 0, steps: (0, 0), enter: false, top: false, reveal: false, options: None }
+        Self { mode: Mode::Idle, query: String::new(), focus: false, selected: 0, steps: (0, 0), enter: false, top: false, reveal: false }
     }
 }
 
 impl Prompt {
-    /// Something is open that takes the typed characters.
+    /// The search field or the sort list is open and takes the typed characters.
     pub fn prompting(&self) -> bool {
-        self.mode != Mode::Idle || self.options.is_some()
+        self.mode != Mode::Idle
     }
 
-    /// Options are open: they take every key.
-    pub fn modal(&self) -> bool {
-        self.options.is_some()
-    }
-
-    /// A text field has the keyboard: the search field, or the name of a new playlist.
+    /// The search field has the keyboard.
     pub fn takes_text(&self) -> bool {
-        match &self.options {
-            Some(o) => o.stage == Stage::Name,
-            None => self.mode == Mode::Search,
-        }
-    }
-
-    /// Options are open and no field is: no key should reach a widget behind them.
-    pub fn swallows_keys(&self) -> bool {
-        self.options.as_ref().is_some_and(|o| o.stage != Stage::Name)
+        self.mode == Mode::Search
     }
 
     pub fn nav(&mut self, nav: Nav) {
@@ -171,27 +171,10 @@ impl Prompt {
         }
     }
 
-    /// The keys that open and close the prompts. Sort letters and chosen options go back to the page.
-    pub fn handle(&mut self, event: &Event, keys: &Keys, playlists: &[String]) -> Out {
-        if let Some(options) = &mut self.options {
-            return match options.handle(event, &keys.options, playlists) {
-                Step::Stay => Out::None,
-                Step::Close => {
-                    self.options = None;
-                    Out::None
-                }
-                Step::Do(action) => {
-                    self.options = None;
-                    Out::Do(action)
-                }
-            };
-        }
+    /// The keys that open and close the prompts. Sort letters go back to the page.
+    pub fn handle(&mut self, event: &Event, keys: &Keys) -> Out {
         let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
         match (self.mode, event) {
-            (Mode::Idle | Mode::Search, Event::Text(t)) if *t == keys.options => {
-                self.options = Some(Options::new());
-                self.reveal = true;
-            }
             (Mode::Idle, Event::Text(t)) if *t == keys.search => {
                 self.mode = Mode::Search;
                 self.focus = true;
@@ -268,7 +251,7 @@ impl Prompt {
             self.selected = (self.selected as i64 + step).clamp(0, len as i64 - 1) as usize;
         }
         self.selected = self.selected.min(len.saturating_sub(1));
-        moved || std::mem::take(&mut self.reveal) || self.options.is_some() || self.top
+        moved || std::mem::take(&mut self.reveal) || self.top
     }
 
     /// Enter was pressed since the last frame.
@@ -322,10 +305,8 @@ fn tiles_in(ui: &mut Ui, rect: Rect, tiles: &[(String, String, bool)], spread: b
     chosen
 }
 
-/// The options of an item, drawn over `rect` (the item's place), centred and a little inside it, so the frame that marks
-/// the item never touches them. Returns what a click chose.
+/// The options, centred in `rect`. Returns what a click chose.
 pub fn show_options(ui: &mut Ui, rect: Rect, options: &mut Options, playlists: &[String]) -> Option<Action> {
-    ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color.gamma_multiply(2.0));
     let inner = rect.shrink(8.0);
     let tile = |key: &str, name: &str| (key.to_string(), name.to_string(), false);
     match options.stage {

@@ -1,6 +1,6 @@
 use crate::{
     backend::{Backend, Cmd}, config::{Config, Keys}, covers::Covers,
-    pages::{albums, now_playing, prompt::Prompt}, playbar, state::{self, State}, view::{Focus, Nav, View},
+    library::Album, pages::{albums, now_playing, options, prompt::{Options, Prompt, Step}}, playbar, state::{self, State}, view::{Focus, Nav, View},
 };
 use egui::{Event, Key};
 use mpd::Song;
@@ -22,6 +22,8 @@ pub struct App {
     tab: i32,
     albums: albums::State,
     np: now_playing::State,
+    /// The options of an item, open: they take the place of Now playing.
+    options: Option<Options>,
     keys: Keys,
     /// The keybinds list is open.
     help: bool,
@@ -39,7 +41,7 @@ impl App {
     pub fn new(backend: Backend, cfg: &Config, state: State, zoom: f32) -> Self {
         Self {
             backend, covers: Covers::new(cfg.mpd_addr.clone()), view: state.view.unwrap_or(View::Split),
-            focus: Focus::Albums, active: true, last_focus: Focus::Albums, tab: 0, albums: Default::default(), np: Default::default(),
+            focus: Focus::Albums, active: true, last_focus: Focus::Albums, tab: 0, albums: Default::default(), np: Default::default(), options: None,
             keys: cfg.keys.clone(), help: false, playbar: Default::default(), now_playing_scale: cfg.now_playing_scale,
             state, remember_zoom: cfg.ui_scale.is_none(), zoom, scrolling: Default::default(),
         }
@@ -53,9 +55,9 @@ impl App {
     /// Hands an event to the page with the focus: its search, sort and options keys.
     fn to_page(&mut self, event: &Event, c: &Ctx) {
         if !c.two_pages || self.focus == Focus::Albums {
-            self.albums.handle(event, &self.keys, c.playlists);
+            self.albums.handle(event, &self.keys);
         } else {
-            self.np.handle(event, &self.keys, c.playlists, c.queue, c.playing, &self.backend);
+            self.np.handle(event, &self.keys, c.queue, c.playing, &self.backend);
         }
     }
 
@@ -71,15 +73,26 @@ impl App {
             }
             return;
         }
-        let (prompting, modal, takes_text) = {
-            let p = self.prompt(c.two_pages);
-            (p.prompting(), p.modal(), p.takes_text())
-        };
-        let k = &self.keys;
-        if modal {
-            self.to_page(event, c);
+        if let Some(options) = &mut self.options {
+            match options.handle(event, &k.options, c.playlists) {
+                Step::Stay => {}
+                Step::Close => self.options = None,
+                Step::Do(action) => {
+                    let files = match &options.target {
+                        crate::pages::prompt::Target::Album(dir) => c.albums.iter().find(|a| &a.dir == dir).map(|a| a.files.clone()).unwrap_or_default(),
+                        crate::pages::prompt::Target::Song(file) => vec![file.clone()],
+                    };
+                    action.send(files, &self.backend);
+                    self.options = None;
+                }
+            }
             return;
         }
+        let (prompting, takes_text) = {
+            let p = self.prompt(c.two_pages);
+            (p.prompting(), p.takes_text())
+        };
+        let k = &self.keys;
         let arrow = [(Key::ArrowUp, Nav::Up), (Key::ArrowDown, Nav::Down), (Key::ArrowLeft, Nav::Left), (Key::ArrowRight, Nav::Right), (Key::Enter, Nav::Enter)]
             .into_iter().find(|(key, _)| pressed(*key)).map(|(_, nav)| nav);
         let letter = text.filter(|_| !prompting).and_then(|t| {
@@ -101,6 +114,9 @@ impl App {
             self.view = self.view.toggled();
         } else if !prompting && text == Some(k.help.as_str()) {
             self.help = true;
+        } else if (!prompting || takes_text) && text == Some(k.options.as_str()) {
+            // The highlighted item's options, or the playing one's when nothing is highlighted.
+            if !c.two_pages || self.focus == Focus::Albums { self.albums.ask_options() } else { self.np.ask_options() }
         } else if pressed(Key::Space) && !takes_text {
             self.backend.send(Cmd::Toggle);
         } else if pressed(Key::Escape) && !prompting {
@@ -117,6 +133,7 @@ impl App {
 
 /// What the key handling needs to know about the app this frame.
 struct Ctx<'a> {
+    albums: &'a [Album],
     queue: &'a [Song],
     playing: Option<usize>,
     playlists: &'a [String],
@@ -172,13 +189,13 @@ impl eframe::App for App {
 
         // The arrow keys, the options key and, while options are open, the typed keys are ours: no widget under them
         // (the search field, say) should see them. The keybinds list, when open, uses the keys itself.
-        let ctx = Ctx { queue: &queue, playing, playlists: &playlists, two_pages };
+        let ctx = Ctx { albums: &albums, queue: &queue, playing, playlists: &playlists, two_pages };
         let events = ui.input(|i| i.events.clone());
         for event in &events {
             self.on_event(event, &ctx);
         }
         if !self.help {
-            let (options, swallow) = (self.keys.options.clone(), self.prompt(two_pages).swallows_keys());
+            let (options, swallow) = (self.keys.options.clone(), self.options.as_ref().is_some_and(Options::swallows_keys));
             let ours = |e: &Event| match e {
                 Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. } => true,
                 Event::Text(t) => *t == options || swallow,
@@ -211,14 +228,18 @@ impl eframe::App for App {
 
         let (backend, scale) = (&self.backend, self.now_playing_scale);
         let active = self.active;
+        // The folder of the song that is playing: where the options go when no album is highlighted.
+        let playing_dir = current.and_then(|s| std::path::Path::new(&s.file).parent().map(|p| p.to_string_lossy().into_owned()));
+        let options_pane = |ui: &mut egui::Ui, o: &mut Options, covers: &mut Covers| options::show(ui, o, &playlists, &albums, &queue, covers);
+        let mut chosen = None;
         let now_playing = |ui: &mut egui::Ui, st: &mut now_playing::State, covers: &mut Covers, song: &mpd::Song| {
-            now_playing::show(ui, st, active && focus == Focus::NowPlaying, &playlists, &albums, &queue, song, scale, covers, backend)
+            now_playing::show(ui, st, active && focus == Focus::NowPlaying, &albums, &queue, song, scale, covers, backend)
         };
         let grid = |ui: &mut egui::Ui, st: &mut albums::State, covers: &mut Covers| {
             if let Some(e) = &error {
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
-            albums::show(ui, st, active && focus == Focus::Albums, &playlists, &albums, covers, backend)
+            albums::show(ui, st, active && focus == Focus::Albums, playing_dir.as_deref(), &albums, covers, backend)
         };
 
         // With the playbar below, the pages run right down to its progress line.
@@ -233,7 +254,11 @@ impl eframe::App for App {
                 };
                 // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
                 let frame = page(ui.style());
-                let np_rect = panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| now_playing(ui, &mut self.np, &mut self.covers, song)).response.rect;
+                // The options, when open, take Now playing's place.
+                let np_rect = panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| match &mut self.options {
+                    Some(o) => chosen = options_pane(ui, o, &mut self.covers),
+                    None => now_playing(ui, &mut self.np, &mut self.covers, song),
+                }).response.rect;
                 let grid_rect = egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers)).response.rect;
                 // The focus follows the pointer into the other pane, unless a prompt is open in this one.
                 let pointer = ui.input(|i| (i.pointer.delta() != egui::Vec2::ZERO).then(|| i.pointer.hover_pos()).flatten());
@@ -248,12 +273,31 @@ impl eframe::App for App {
                     }
                 }
             }
+            // One page at a time: the options take the whole window.
+            _ if self.options.is_some() => {
+                let o = self.options.as_mut().unwrap();
+                egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| chosen = options_pane(ui, o, &mut self.covers));
+            }
             (View::Single, Some(song)) if focus == Focus::NowPlaying => {
                 egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| now_playing(ui, &mut self.np, &mut self.covers, song));
             }
             _ => {
                 egui::CentralPanel::default().frame(page(ui.style())).show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
             }
+        }
+
+        // A click on an option; a page that was asked for options says which item they are for.
+        if let (Some(action), Some(options)) = (chosen, &self.options) {
+            let files = match &options.target {
+                crate::pages::prompt::Target::Album(dir) => albums.iter().find(|a| &a.dir == dir).map(|a| a.files.clone()).unwrap_or_default(),
+                crate::pages::prompt::Target::Song(file) => vec![file.clone()],
+            };
+            action.send(files, &self.backend);
+            self.options = None;
+        }
+        if let Some(target) = self.albums.take_target().or_else(|| self.np.take_target()) {
+            self.options = Some(Options::new(target));
+            ui.ctx().request_repaint();
         }
 
         self.keybinds(ui.ctx());
@@ -273,7 +317,7 @@ impl App {
         let palette = Command::new("keybinds").searchable(false).max_height(460.0).items([
             typed("Search the albums or the songs", &k.search),
             typed("Sort the albums or the songs", &k.sort),
-            typed("Options for the selected album or song", &k.options),
+            typed("Options for the highlighted item (or the playing one)", &k.options),
             typed("Switch the view (split / single)", &k.view),
             typed("Show this list", &k.help),
             typed("Up", &k.up),

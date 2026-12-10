@@ -1,5 +1,6 @@
 pub mod albums;
 pub mod now_playing;
+pub mod options;
 pub mod prompt;
 
 use egui::{Align2, Color32, FontId, Rect, Ui, text::LayoutJob};
@@ -34,4 +35,13 @@ pub fn paint_cover(ui: &mut Ui, rect: Rect, tex: &egui::TextureHandle) {
 pub fn shortcut(key: &str, shift: bool) -> Option<egui::KeyboardShortcut> {
     let key = egui::Key::from_name(&key.to_uppercase())?;
     Some(egui::KeyboardShortcut::new(if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE }, key))
+}
+
+/// A square cover (or a placeholder until it has loaded), `side` points wide.
+pub fn draw_cover(ui: &mut Ui, cover: &crate::covers::Cover, side: f32, covers: &mut crate::covers::Covers) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+    match covers.get(ui.ctx(), cover, 1024) {
+        Some(tex) => paint_cover(ui, rect, &tex),
+        None => paint_placeholder(ui, rect),
+    }
 }

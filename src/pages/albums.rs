@@ -1,6 +1,6 @@
 //! Album grid: click an album to play it. Search, sort and the options of an album open in place.
 
-use super::prompt::{Action, Mode, Options, Out, Prompt, capitalized, show_options};
+use super::prompt::{Mode, Out, Prompt, Target, capitalized};
 use super::{paint_cover, paint_placeholder};
 use crate::{backend::{Backend, Cmd}, config::Keys, covers::Covers, library::{self, Album, Sort}, view::Nav};
 use egui::{Align, Event, RichText, Sense, Ui, vec2};
@@ -20,13 +20,15 @@ pub struct State {
     reverse: bool,
     /// Picks the order of the random sort.
     seed: u64,
-    /// An option chosen with the keyboard, for the highlighted album.
-    pending: Option<Action>,
+    /// The options key was pressed: the next frame says which album they are for.
+    want_options: bool,
+    /// The album the options were asked for, to be taken by the app.
+    target: Option<Target>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0, pending: None }
+        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0, want_options: false, target: None }
     }
 }
 
@@ -35,16 +37,25 @@ impl State {
         self.prompt.nav(nav);
     }
 
-    /// Feeds one input event: the keys that open the prompts, and the letters of the sort list and the options.
-    pub fn handle(&mut self, event: &Event, keys: &Keys, playlists: &[String]) {
-        match self.prompt.handle(event, keys, playlists) {
+    /// Asks for the options of the highlighted album (or, with nothing highlighted, the playing one).
+    pub fn ask_options(&mut self) {
+        self.want_options = true;
+    }
+
+    /// The album the options were asked for, once the grid has found it.
+    pub fn take_target(&mut self) -> Option<Target> {
+        self.target.take()
+    }
+
+    /// Feeds one input event: the keys that open the prompts, and the letters of the sort list.
+    pub fn handle(&mut self, event: &Event, keys: &Keys) {
+        match self.prompt.handle(event, keys) {
             Out::Sort(c) if c.to_string() == FLIP => self.toggle_reverse(),
             Out::Sort(c) => {
                 if let Some(sort) = Sort::from_key(c) {
                     self.pick(sort);
                 }
             }
-            Out::Do(action) => self.pending = Some(action),
             Out::None => {}
         }
     }
@@ -63,7 +74,8 @@ impl State {
 }
 
 /// `focused`: the albums have the keyboard, so the highlighted cover is marked.
-pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], albums: &[Album], covers: &mut Covers, backend: &Backend) {
+/// `playing`: the folder of the song that is playing, for the options when nothing is highlighted.
+pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playing: Option<&str>, albums: &[Album], covers: &mut Covers, backend: &Backend) {
     // The search field and the sort list are there only while open, above the grid.
     st.prompt.field(ui, "Search albums", "albums");
     let tiles: Vec<_> =
@@ -102,8 +114,9 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], al
             }
         }
     }
-    if let (Some(action), Some(album)) = (st.pending.take(), list.get(selected)) {
-        action.send(album.files.clone(), backend);
+    if std::mem::take(&mut st.want_options) {
+        let album = if focused { list.get(selected).map(|a| a.dir.as_str()) } else { playing };
+        st.target = album.map(|dir| Target::Album(dir.to_string()));
     }
 
     let mut grid = VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false));
@@ -113,36 +126,19 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], al
         grid = grid.scroll_to(selected, None);
     }
     let highlighted = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
-    let mut options = st.prompt.options.take();
-    let mut chosen = None;
     grid.show(ui, |ui, i| {
-        let open = if i == selected { options.as_mut().map(|o| (o, playlists)) } else { None };
-        let (clicked, action) = cell(ui, list[i], side, highlighted == Some(i), open, covers);
-        if clicked {
+        if cell(ui, list[i], side, highlighted == Some(i), covers) {
             backend.send(Cmd::PlayAlbum(list[i].files.clone()));
         }
-        if action.is_some() {
-            chosen = action;
-        }
     });
-    st.prompt.options = if chosen.is_some() { None } else { options };
-    if let (Some(action), Some(album)) = (chosen, list.get(selected)) {
-        action.send(album.files.clone(), backend);
-    }
 }
 
-/// A cover with the album name and the artist under it, filling the cell the grid gives it. While its options are
-/// open they take the cover's place; the second value is what a click on them chose.
-fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, options: Option<(&mut Options, &[String])>, covers: &mut Covers) -> (bool, Option<Action>) {
+/// A cover with the album name and the artist under it, filling the cell the grid gives it.
+fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-    let mut action = None;
-    let open = options.is_some();
-    match options {
-        Some((options, playlists)) => action = show_options(ui, rect, options, playlists),
-        None => match covers.get(ui.ctx(), &a.cover, thumb_px(ui, side)) {
-            Some(tex) => paint_cover(ui, rect, &tex),
-            None => paint_placeholder(ui, rect),
-        },
+    match covers.get(ui.ctx(), &a.cover, thumb_px(ui, side)) {
+        Some(tex) => paint_cover(ui, rect, &tex),
+        None => paint_placeholder(ui, rect),
     }
     if highlighted {
         ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(3.0, ui.visuals().strong_text_color()), egui::StrokeKind::Inside);
@@ -153,7 +149,7 @@ fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, options: Option<(&
     ui.add(egui::Label::new(RichText::new(&a.name).strong()).truncate());
     let sub = if a.year.is_empty() { a.artist.clone() } else { format!("{} · {}", a.artist, a.year) };
     ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
-    (!open && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked(), action)
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Thumbnail resolution for an on-screen edge, in 128 px steps so resizing reuses cached files.

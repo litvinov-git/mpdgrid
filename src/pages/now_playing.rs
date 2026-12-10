@@ -1,8 +1,8 @@
 //! Now playing: the album cover and the queue. Wide window: cover left, tracks right.
 //! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
-use super::prompt::{Action, Mode, Out, Prompt, capitalized, show_options};
-use super::{fmt_time, paint_cover, paint_placeholder, paint_text};
+use super::prompt::{Mode, Out, Prompt, Target, capitalized};
+use super::{draw_cover, fmt_time, paint_text};
 use crate::{backend::{Backend, Cmd}, config::Keys, covers::{Cover, Covers}, library::{self, Album}, view::Nav};
 use egui::{Align, Event, RichText, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
@@ -14,13 +14,15 @@ const SCALING: f32 = 0.5;
 
 pub struct State {
     pub prompt: Prompt,
-    /// An option chosen with the keyboard, for the highlighted song.
-    pending: Option<Action>,
+    /// The options key was pressed: the next frame says which song they are for.
+    want_options: bool,
+    /// The song the options were asked for, to be taken by the app.
+    target: Option<Target>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { prompt: Prompt::default(), pending: None }
+        Self { prompt: Prompt::default(), want_options: false, target: None }
     }
 }
 
@@ -37,15 +39,24 @@ impl State {
         }
     }
 
-    /// Feeds one input event: the keys that open the prompts, and the letters of the sort list and the options.
-    pub fn handle(&mut self, event: &Event, keys: &Keys, playlists: &[String], queue: &[Song], playing: Option<usize>, backend: &Backend) {
-        match self.prompt.handle(event, keys, playlists) {
+    /// Asks for the options of the highlighted song (or, with nothing highlighted, the playing one).
+    pub fn ask_options(&mut self) {
+        self.want_options = true;
+    }
+
+    /// The song the options were asked for, once the queue has found it.
+    pub fn take_target(&mut self) -> Option<Target> {
+        self.target.take()
+    }
+
+    /// Feeds one input event: the keys that open the prompts, and the letters of the sort list.
+    pub fn handle(&mut self, event: &Event, keys: &Keys, queue: &[Song], playing: Option<usize>, backend: &Backend) {
+        match self.prompt.handle(event, keys) {
             Out::Sort(c) => {
                 if reorder(c, queue, playing, backend) {
                     self.prompt.done_sorting();
                 }
             }
-            Out::Do(action) => self.pending = Some(action),
             Out::None => {}
         }
     }
@@ -90,7 +101,7 @@ fn haystack(s: &Song) -> String {
 }
 
 /// `focused`: the queue has the keyboard, so the highlighted row is marked.
-pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], albums: &[Album], queue: &[Song], current: &Song, scale: f32, covers: &mut Covers, backend: &Backend) {
+pub fn show(ui: &mut Ui, st: &mut State, focused: bool, albums: &[Album], queue: &[Song], current: &Song, scale: f32, covers: &mut Covers, backend: &Backend) {
     let dir = Path::new(&current.file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let cover = albums.iter().find(|a| a.dir == dir).map(|a| a.cover.clone()).unwrap_or(Cover {
         file: None,
@@ -104,26 +115,18 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], al
         ui.horizontal_top(|ui| {
             draw_cover(ui, &cover, side, covers);
             ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| tracks(ui, st, focused, playlists, queue, current, scale, backend)));
+            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| tracks(ui, st, focused, queue, current, scale, backend)));
         });
     } else {
         let side = avail.x.min(avail.y * 0.55);
         ui.vertical_centered(|ui| draw_cover(ui, &cover, side, covers));
-        tracks(ui, st, focused, playlists, queue, current, scale, backend);
-    }
-}
-
-fn draw_cover(ui: &mut Ui, cover: &Cover, side: f32, covers: &mut Covers) {
-    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-    match covers.get(ui.ctx(), cover, 1024) {
-        Some(tex) => paint_cover(ui, rect, &tex),
-        None => paint_placeholder(ui, rect),
+        tracks(ui, st, focused, queue, current, scale, backend);
     }
 }
 
 /// Sized from the body text size (the album page's scale), growing with the column width.
 /// SCALING is how much of the window-width growth is kept: 0 = fixed size, 1 = full growth.
-fn tracks(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], queue: &[Song], current: &Song, scale: f32, backend: &Backend) {
+fn tracks(ui: &mut Ui, st: &mut State, focused: bool, queue: &[Song], current: &Song, scale: f32, backend: &Backend) {
     let base = egui::TextStyle::Body.resolve(ui.style()).size;
     let size = base + ((ui.available_width() / 30.0).clamp(base, 2.0 * base) - base) * SCALING;
     let size = size * scale; // config: now_playing_scale
@@ -161,8 +164,9 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], queu
             }
         }
     }
-    if let (Some(action), Some(&song)) = (st.pending.take(), visible.get(selected)) {
-        action.send(vec![queue[song].file.clone()], backend);
+    if std::mem::take(&mut st.want_options) {
+        let song = if focused { visible.get(selected).map(|&i| &queue[i]) } else { Some(current) };
+        st.target = song.map(|s| Target::Song(s.file.clone()));
     }
 
     let mut list = VirtualList::new(visible.len()).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false));
@@ -172,32 +176,15 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, playlists: &[String], queu
         list = list.scroll_to(selected, None);
     }
     let cursor = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
-    let mut options = st.prompt.options.take();
-    let mut chosen = None;
     list.show(ui, |ui, i| {
         let song = visible[i];
         let s = &queue[song];
-        match options.as_mut().filter(|_| i == selected) {
-            // The options take the row's place.
-            Some(options) => {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::hover());
-                if let Some(action) = show_options(ui, rect, options, playlists) {
-                    chosen = Some(action);
-                }
-            }
-            None => {
-                let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
-                let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-                if row(ui, size, song + 1, &title, &len, playing == Some(song), cursor == Some(i)) {
-                    backend.send(Cmd::PlayPos(song as u32));
-                }
-            }
+        let title = s.title.clone().unwrap_or_else(|| s.file.rsplit('/').next().unwrap_or(&s.file).to_string());
+        let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
+        if row(ui, size, song + 1, &title, &len, playing == Some(song), cursor == Some(i)) {
+            backend.send(Cmd::PlayPos(song as u32));
         }
     });
-    st.prompt.options = if chosen.is_some() { None } else { options };
-    if let (Some(action), Some(&song)) = (chosen, visible.get(selected)) {
-        action.send(vec![queue[song].file.clone()], backend);
-    }
 }
 
 /// A full-width clickable row: number, title (cut to fit), duration at the right.
