@@ -9,6 +9,11 @@ Almost no music players that I found were simple enough and focused on albums. M
 Technically, this is an mpd frontend (so not an actual player) built on rust, egui and fastframe. It has a simple config and caches the album covers to launch instantly. I chose the stack (based on my experience with other apps built on it, not on hype), and made Claude write it in a couple of hours. I didn't write the full spec at once, so it was built over multiple prompts under active supervision. It's a tool I wanted for my own use, shared in case it is useful to someone else.
 ## What next?
 I am going to add some more features and then maintain it. The main focus now is more keybinds, then the Android app probably. Feature requests and PRs are welcome. You can implement a feature with your own agent, or make it open an issue in this repo. Handcoding would also be welcome, and I hope we will have time for more of it.
+## Which toolkit?
+The same player is written three times: egui (`main`), Qt Quick (`qt`) and Slint (`slint`). [BENCHMARKS.md](BENCHMARKS.md)
+compares them: startup time, memory, CPU and GPU use, large libraries, how much code each took, and how well each
+would take new features.
+
 ## Usage
 You need a running MPD with your music in its database, and a recent Rust toolchain (FastFrame needs Rust 1.98+).
 
