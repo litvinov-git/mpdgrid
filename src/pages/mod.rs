@@ -11,6 +11,9 @@ use crate::{
 use egui::{Align2, Color32, FontId, Rect, RichText, Ui, text::LayoutJob, vec2};
 use mpd::Song;
 
+/// How much bigger the song rows are when Now playing is wide (cover left, songs right): the column is tall and has room.
+pub const WIDE_LIST: f32 = 1.25;
+
 /// The text of the song rows (and of the details list) relative to the heading above them.
 pub const LIST_TEXT: f32 = 0.92;
 
@@ -94,19 +97,19 @@ pub fn heading(ui: &mut Ui, size: f32, title: &str, subtitle: &str) {
 }
 
 /// A cover with something beside it: in a wide pane the cover is on the left and `details` fill the rest, in a tall one the
-/// cover is on top and `details` are below. Now playing and the options pane share it, so the cover is the same size.
-pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl FnOnce(&mut Ui)) {
+/// cover is on top and `details` are below (`details` is told which: true for the wide pane). Now playing and the options pane share it, so the cover is the same size.
+pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl FnOnce(&mut Ui, bool)) {
     let avail = ui.available_size();
     if avail.x > avail.y {
         let side = avail.y.min(avail.x * 0.5);
         ui.horizontal_top(|ui| {
             draw_cover(ui, cover, side, covers);
             ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(details));
+            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| details(ui, true)));
         });
     } else {
         let side = avail.x.min(avail.y * 0.55);
         ui.vertical_centered(|ui| draw_cover(ui, cover, side, covers));
-        details(ui);
+        details(ui, false);
     }
 }

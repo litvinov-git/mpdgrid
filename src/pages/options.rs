@@ -290,7 +290,7 @@ fn item(target: &Target, albums: &[Album], queue: &[Song]) -> Item {
 pub fn show(ui: &mut Ui, options: &mut Options, env: &Env, covers: &mut Covers) -> Option<Action> {
     let item = item(&options.target, env.albums, env.queue);
     let mut chosen = None;
-    cover_page(ui, &item.cover, covers, |ui| chosen = details(ui, &item, options, env));
+    cover_page(ui, &item.cover, covers, |ui, _| chosen = details(ui, &item, options, env));
     chosen
 }
 

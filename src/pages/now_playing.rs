@@ -4,7 +4,7 @@
 use super::options::Target;
 use super::prompt::{Mode, Out, Prompt};
 use super::tiles::capitalized;
-use super::{Env, LIST_TEXT, cover_page, fmt_time, heading, paint_text, text_size};
+use super::{Env, LIST_TEXT, WIDE_LIST, cover_page, fmt_time, heading, paint_text, text_size};
 use crate::{
     backend::{Backend, Cmd},
     config::Keys,
@@ -108,11 +108,11 @@ pub fn show(
         stamp: current.last_mod.clone().unwrap_or_default(),
     });
 
-    cover_page(ui, &cover, covers, |ui| tracks(ui, st, focused, env, current, backend));
+    cover_page(ui, &cover, covers, |ui, wide| tracks(ui, st, focused, env, current, backend, wide));
 }
 
 /// The heading, the search field or sort list when open, and the songs, under the cover.
-fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song, backend: &Backend) {
+fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song, backend: &Backend, wide: bool) {
     let queue = env.queue;
     let size = text_size(ui, env.np_scale);
     let album = current.tags.iter().find(|(k, _)| k == "Album").map(|(_, v)| v.as_str()).unwrap_or("");
@@ -152,8 +152,8 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Song,
         || Some(Target::Song(current.file.clone())),
     );
 
-    // The songs are a little smaller than the heading above them.
-    let song_size = size * LIST_TEXT;
+    // The songs are a little smaller than the heading above them, and much bigger when the pane is wide.
+    let song_size = size * LIST_TEXT * if wide { WIDE_LIST } else { 1.0 };
     let list =
         keys.scroll(VirtualList::new(visible.len()).row_height(song_size * 2.0).scrollable(|s| s.auto_shrink(false)));
     let cursor = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
