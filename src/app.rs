@@ -21,13 +21,9 @@ pub struct App {
     covers: Covers,
     /// Split (both pages) or single (the focused page alone); remembered between runs.
     view: View,
-    /// The page the keys act on; Tab switches it, and in the single view it is the page shown.
+    /// The page the keys act on, always one of the two; Tab or the pointer moving over a page switches it, and in the
+    /// single view it is the page shown. Whether it has a highlighted item is the page's own (`Prompt::item`).
     focus: Focus,
-    /// Whether the focus is shown and takes the keys. Escape turns it off; a move key, Tab or the pointer entering
-    /// the other pane turns it back on.
-    active: bool,
-    /// The focus on the previous frame, to notice when Now playing gets it.
-    last_focus: Focus,
     /// Tab presses seen since the last frame.
     tab: i32,
     albums: albums::State,
@@ -39,6 +35,8 @@ pub struct App {
     help: bool,
     playbar: playbar::State,
     now_playing_scale: f32,
+    /// The pointer focuses the panel and highlights the item it moves over (config).
+    mouse_focus: bool,
     /// What is saved between runs: the view, and the last scale when the config sets none.
     state: State,
     remember_zoom: bool,
@@ -55,8 +53,6 @@ impl App {
             covers: Covers::new(backend::art(cfg)),
             view: state.view.unwrap_or(View::Split),
             focus: Focus::Albums,
-            active: true,
-            last_focus: Focus::Albums,
             tab: 0,
             albums: Default::default(),
             np: Default::default(),
@@ -65,6 +61,7 @@ impl App {
             help: false,
             playbar: Default::default(),
             now_playing_scale: cfg.now_playing_scale,
+            mouse_focus: cfg.mouse_focus,
             state,
             remember_zoom: cfg.ui_scale.is_none(),
             zoom,
@@ -80,6 +77,17 @@ impl App {
     /// The albums have the keys (the only page there is without a song).
     fn on_albums(&self, two_pages: bool) -> bool {
         !two_pages || self.focus == Focus::Albums
+    }
+
+    /// Gives the focused page a highlighted item if it has none (in Now playing, the playing song). Returns whether it
+    /// had none.
+    fn ensure_item(&mut self, two_pages: bool, playing: Option<usize>) -> bool {
+        let prompt = self.prompt(two_pages);
+        let missing = !std::mem::replace(&mut prompt.item, true);
+        if missing && !self.on_albums(two_pages) {
+            self.np.focus_playing(playing.unwrap_or(0));
+        }
+        missing
     }
 
     /// Hands an event to the page with the focus: its search, sort and options keys.
@@ -136,12 +144,9 @@ impl App {
                 .map(|(_, nav)| nav)
         });
         if let Some(nav) = arrow.or(letter) {
-            // A move key brings the focus back first; Enter then only does that.
-            if !self.active {
-                self.active = true;
-                if nav == Nav::Enter {
-                    return;
-                }
+            // A move key brings a highlight back first; Enter then only does that.
+            if self.ensure_item(two_pages, env.playing) && nav == Nav::Enter {
+                return;
             }
             // The sort list takes letters only.
             if !(prompting && !takes_text) {
@@ -157,12 +162,12 @@ impl App {
         } else if pressed(Key::Space) && !takes_text {
             self.backend.send(Cmd::Toggle);
         } else if pressed(Key::Escape) && !prompting {
-            self.active = false;
+            self.prompt(two_pages).item = false;
         } else {
             self.page_handle(event, env, two_pages);
-            // Opening the search, the sort list or the options is a use of the focus.
-            if self.prompt(two_pages).prompting() {
-                self.active = true;
+            // The search needs a highlight: Enter plays it.
+            if self.prompt(two_pages).takes_text() {
+                self.ensure_item(two_pages, env.playing);
             }
         }
     }
@@ -198,16 +203,18 @@ impl eframe::App for App {
         let two_pages = current.is_some();
         self.switch_focus(two_pages);
 
-        let env =
-            Env { albums: &albums, queue: &queue, playlists: &playlists, playing, np_scale: self.now_playing_scale };
+        let used = |e: &Event| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. });
+        let pointed = self.mouse_focus && ui.input(|i| i.events.iter().any(used));
+        let env = Env {
+            pointed,
+            albums: &albums,
+            queue: &queue,
+            playlists: &playlists,
+            playing,
+            np_scale: self.now_playing_scale,
+        };
         self.input(ui, &env, two_pages);
         let focus = if two_pages { self.focus } else { Focus::Albums };
-        // Now playing's cursor starts on the playing song when it gets the focus.
-        if focus == Focus::NowPlaying && self.last_focus != Focus::NowPlaying {
-            self.np.focus_playing(playing.unwrap_or(0));
-        }
-        self.last_focus = focus;
-
         // Panels first, so the page gets what is left. The playbar's top edge is its progress line.
         if let (Some(song), Some(status)) = (current, &status) {
             let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::ZERO);
@@ -257,11 +264,7 @@ impl App {
         if !two_pages {
             self.focus = Focus::Albums;
         } else if self.tab % 2 == 1 {
-            // With the focus off, Tab brings it back where it was.
-            if self.active {
-                self.focus = self.focus.toggled();
-            }
-            self.active = true;
+            self.focus = self.focus.toggled();
         }
         self.tab = 0;
     }
@@ -294,7 +297,6 @@ impl App {
         error: Option<&str>,
     ) -> Option<options::Action> {
         let backend = &self.backend;
-        let active = self.active;
         let (help, keys) = (self.help, &self.keys);
         // What takes Now playing's place while open.
         let pane_open = help || self.options.is_some();
@@ -307,13 +309,13 @@ impl App {
             None => None,
         };
         let now_playing = |ui: &mut egui::Ui, st: &mut now_playing::State, covers: &mut Covers, song: &Track| {
-            now_playing::show(ui, st, active && focus == Focus::NowPlaying, env, song, covers, backend)
+            now_playing::show(ui, st, st.prompt.item && focus == Focus::NowPlaying, env, song, covers, backend)
         };
         let grid = |ui: &mut egui::Ui, st: &mut albums::State, covers: &mut Covers| {
             if let Some(e) = error {
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
-            albums::show(ui, st, active && focus == Focus::Albums, env, covers, backend)
+            albums::show(ui, st, st.prompt.item && focus == Focus::Albums, env, covers, backend)
         };
         let mut chosen = None;
         // With the playbar below, the pages run right down to its progress line.
@@ -331,16 +333,29 @@ impl App {
                 };
                 // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
                 let frame = page(ui.style());
-                panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
+                let left = panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
                     if pane_open {
                         chosen = pane(ui, &mut self.options, &mut self.covers);
                     } else {
                         now_playing(ui, &mut self.np, &mut self.covers, song);
                     }
                 });
-                egui::CentralPanel::default()
+                let rest = egui::CentralPanel::default()
                     .frame(page(ui.style()))
                     .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
+                // The pointer picks the panel, only when it moves (or Tab would be undone).
+                let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|_| env.pointed);
+                let under = pointer.and_then(|at| {
+                    [(left.response.rect, Focus::NowPlaying), (rest.response.rect, Focus::Albums)]
+                        .into_iter()
+                        .find(|(rect, _)| rect.contains(at))
+                });
+                if let Some((_, panel)) = under
+                    && panel != self.focus
+                {
+                    self.focus = panel;
+                    ui.ctx().request_repaint();
+                }
             }
             _ if pane_open => {
                 egui::CentralPanel::default()

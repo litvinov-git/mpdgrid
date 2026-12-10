@@ -166,24 +166,28 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
         let song = visible[i];
         let s = &queue[song];
         let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-        if song_row(ui, song_size, song + 1, s.name(), &len, playing == Some(song), cursor == Some(i)) {
+        let row = song_row(ui, song_size, song + 1, s.name(), &len, playing == Some(song), cursor == Some(i));
+        st.prompt.point(env.pointed, &row, i);
+        if row.clicked() {
             backend.send(Cmd::PlayPos(song as u32));
         }
     });
 }
 
-/// A clickable row of the queue: number, title, duration at the right. The playing song is marked by its background
-/// and a brighter title, the keyboard's by a frame.
-fn song_row(ui: &mut Ui, size: f32, n: usize, title: &str, len: &str, playing: bool, cursor: bool) -> bool {
+/// A clickable row of the queue: number, title, duration at the right. The playing song has its own background and a
+/// brighter title; the highlighted row has the hover background (a lighter one on the playing song, to still show).
+fn song_row(ui: &mut Ui, size: f32, n: usize, title: &str, len: &str, playing: bool, lit: bool) -> egui::Response {
     let v = ui.visuals();
-    let (active, hovered, strong) = (v.widgets.active.bg_fill, v.widgets.hovered.bg_fill, v.strong_text_color());
+    let (active, hovered) = (v.widgets.active.bg_fill, v.widgets.hovered.bg_fill);
+    let fill = match (playing, lit) {
+        (true, true) => Some(active.lerp_to_gamma(egui::Color32::WHITE, 0.08)),
+        (true, false) => Some(active),
+        (false, true) => Some(hovered),
+        (false, false) => None,
+    };
     let color = if playing { v.text_color() } else { soft(ui) };
-    let fill = |r: &egui::Response| if playing { Some(active) } else { r.hovered().then_some(hovered) };
     let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), size * 3.2, fill);
-    if cursor {
-        ui.painter().rect_stroke(resp.rect, 0.0, egui::Stroke::new(2.0, strong), egui::StrokeKind::Inside);
-    }
     let (font, weak) = (egui::FontId::monospace(size), ui.visuals().weak_text_color());
     ui.painter().text(trail.right_center(), egui::Align2::RIGHT_CENTER, len, font, weak);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

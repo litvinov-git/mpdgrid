@@ -13,3 +13,4 @@ Shared helpers for the pages, and the module list: `albums`, `help`, `now_playin
 - `draw_cover(ui, cover, side, covers)`: a square cover, or a placeholder until it has loaded.
 - `paint_cover` (a texture, keeping its aspect ratio, or the placeholder), `paint_text` (one truncated line),
   `fmt_time` (`3:07`).
+- `cover_page` shrinks a tall pane's cover to keep `BELOW_COVER` points under it, but not below 30% of the height.

@@ -44,21 +44,24 @@ fn entry_width(ui: &Ui, name: &str) -> f32 {
 pub fn guide(ui: &mut Ui, entries: &[Entry]) -> Option<usize> {
     let avail = ui.available_width();
     let widths: Vec<f32> = entries.iter().map(|e| entry_width(ui, &e.1)).collect();
-    let (mut chosen, mut next) = (None, 0);
-    while next < entries.len() {
-        // As many entries as fit on this line (one at least), then the line is centred.
-        let (start, mut line) = (next, widths[next]);
-        next += 1;
-        while next < entries.len() && line + GAP + widths[next] <= avail {
-            line += GAP + widths[next];
-            next += 1;
-        }
+    // As few lines as the entries fit on, shared evenly. Wrapped lines make a grid, centred as one block, so that the
+    // keycaps line up: each column is as wide as its widest entry.
+    let count = entries.len();
+    let columns = |lines: usize| -> Vec<f32> {
+        let per_line = count.div_ceil(lines.max(1));
+        (0..per_line).map(|c| widths.iter().skip(c).step_by(per_line).copied().fold(0.0, f32::max)).collect()
+    };
+    let total = |columns: &[f32]| columns.iter().sum::<f32>() + GAP * columns.len().saturating_sub(1) as f32;
+    let lines = (1..count).find(|&lines| total(&columns(lines)) <= avail).unwrap_or(count);
+    let columns = columns(lines.max(1));
+    let mut chosen = None;
+    for first in (0..count).step_by(columns.len().max(1)) {
         let (row, _) = ui.allocate_exact_size(vec2(avail, LINE_H), Sense::hover());
-        let mut x = row.center().x - line / 2.0;
-        for n in start..next {
+        let mut x = row.center().x - total(&columns) / 2.0;
+        for (n, column) in (first..count).zip(&columns) {
             let (key, name, current) = &entries[n];
-            let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(widths[n], LINE_H));
-            x += widths[n] + GAP;
+            let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(*column, LINE_H));
+            x += column + GAP;
             let layout = Layout::left_to_right(Align::Center);
             let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
             child.spacing_mut().item_spacing.x = KEY_GAP;
@@ -87,17 +90,17 @@ pub fn rows(len: usize, size: f32) -> VirtualList<'static> {
 }
 
 /// One full-width row: a muted `lead` in a column `lead_w` wide, then `text`, cut to leave `trail_w` free at the right.
-/// `background` is asked for the row's fill once it is known whether it is hovered. Returns the row and the free space.
+/// `background` fills the row. Returns the row and the free space.
 pub fn row(
     ui: &mut Ui,
     size: f32,
     (lead, lead_w): (&str, f32),
     (text, color): (&str, Color32),
     trail_w: f32,
-    background: impl FnOnce(&Response) -> Option<Color32>,
+    background: Option<Color32>,
 ) -> (Response, Rect) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::click());
-    if let Some(fill) = background(&response) {
+    if let Some(fill) = background {
         ui.painter().rect_filled(rect, 0.0, fill);
     }
     let inner = rect.shrink2(vec2(size * 0.6, 0.0));
@@ -115,11 +118,11 @@ pub fn list(ui: &mut Ui, pairs: &[(String, String)], size: f32, keycaps: bool) {
         let (first, second) = pairs[i];
         let color = soft(ui);
         if keycaps {
-            let (_, trail) = row(ui, size, ("", 0.0), (second, color), size * 6.0, |_| None);
+            let (_, trail) = row(ui, size, ("", 0.0), (second, color), size * 6.0, None);
             let layout = Layout::right_to_left(Align::Center);
             ui.new_child(UiBuilder::new().max_rect(trail).layout(layout)).add(Kbd::new(first.as_str()));
         } else {
-            row(ui, size, (first, size * 8.0), (second, color), 0.0, |_| None);
+            row(ui, size, (first, size * 8.0), (second, color), 0.0, None);
         }
     });
 }

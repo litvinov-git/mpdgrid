@@ -19,8 +19,8 @@ It implements `eframe::App`.
 ## One frame (`ui`)
 1. `scrolling.apply` (FastFrame's wheel/touchpad tuning) and `remember_zoom` (saves Ctrl +/- unless the config sets a scale).
 2. Snapshot of the player (`Backend::shared`): albums, queue, status, error, stored playlists. Build the `Env`.
-3. `switch_focus`: Tab toggles the focus (with the focus off it only turns it back on). Without a song there is only the
-   album grid, so the focus is forced to Albums.
+3. `switch_focus`: Tab toggles the focused page. Without a song there is only the album grid, so the focus is forced to
+   Albums.
 4. `input`: every key event goes to `on_event`; then the keys we own are removed from egui's input (arrows, the options
    key, and every typed key while options are open) so widgets behind them do not react.
 5. The playbar (bottom panel, no margin, no separator: its progress line is its top edge).
@@ -33,16 +33,18 @@ In this order, first match wins:
 1. The keybinds pane is open: only the help key and Esc (they close it).
 2. Options are open: every key goes to `Options::handle` (a letter, Esc, the options key); a chosen action runs.
 3. Move keys: the arrow keys and Enter, plus the configured `up/down/left/right` letters (not while a prompt takes
-   letters). They go to the focused page's `Prompt::nav`; with the focus off they only turn it back on (Enter does nothing).
+   letters). They go to the focused page's `Prompt::nav`; a page without a highlight gets one first (`ensure_item`), and Enter then
+   does no more than that.
 4. `view` key: toggle the view. `help` key: open the list. `options` key: ask the focused page for the options of its
    highlighted item (or the playing one).
 5. Space: play/pause, unless a text field has the keyboard.
-6. Esc with no prompt open: turn the focus off.
+6. Esc with no prompt open: drop the focused page's highlight.
 7. Anything else goes to the focused page (`page_handle`): `f`, `s`, Esc inside a prompt, sort letters.
 
 ## Layout (`pages`)
 - Split view with a song: Now playing in a left panel (a top panel in a tall window), half the size; the albums in the
-  central panel. The options pane replaces Now playing's content. The focus does not follow the pointer.
+  central panel. The options pane replaces Now playing's content. With `mouse_focus`, moving or clicking the pointer focuses the panel
+  and highlights the item under it (`Prompt::point`).
 - Options open in the single view: the options pane fills the window.
 - Single view: the focused page alone.
 - The page frames have no bottom margin when a song is playing, so content runs down to the progress line.

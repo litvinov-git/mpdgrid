@@ -23,7 +23,7 @@ cargo run --release
 
 On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`.
 
-The window shows Now playing and the albums side by side. One of them has the focus, and the keys act on it.
+The window shows Now playing and the albums side by side. One of them has the focus (move the pointer over the other, or press `Tab`), and the keys act on it.
 
 ### Keys
 | Key | What it does |
@@ -37,7 +37,7 @@ The window shows Now playing and the albums side by side. One of them has the fo
 | `s` | Sort the focused page by a single letter. Albums: `A` artist, `T` title, `Y` year, `N` new, `R` random, `F` flips the order. The queue: `N` number (the album's order), `R` random, `F` flip. Sorting the queue reorders MPD's queue; the song that is playing keeps playing. |
 | `;` | Options for the highlighted album or song (see below). |
 | `?` | List the keybinds. |
-| `Esc` | Close what is open, then unfocus. |
+| `Esc` | Close what is open, then clear the highlight. |
 | `Ctrl` `+` / `-` | Zoom. The scale is remembered unless the config sets `ui_scale`. |
 
 The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config.

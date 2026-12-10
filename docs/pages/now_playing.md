@@ -4,7 +4,7 @@ The cover and the queue. A wide pane puts the cover on the left and the songs on
 
 ## State
 `State { prompt }` (the same prompts as the grid). `focus_playing(position)` puts the highlight on the playing song when the
-page gets the focus. `handle` passes events to the prompt; a sort letter reorders the queue.
+page gets a highlight it did not have. `handle` passes events to the prompt; a sort letter reorders the queue.
 The guide underlines the last sort used (and Flip, if flipped since); before any, number. Playing an album from the grid resets it to number.
 
 ## Drawing (`show`, `tracks`)

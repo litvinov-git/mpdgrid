@@ -33,11 +33,14 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
 - **Keybinds list** (`?`), a pane that replaces Now playing, laid out like the options pane.
 - **Media controls** (MPRIS): `playerctl`, media keys and panels see and control the player, also while the window is hidden.
 
-### Layout model: view, focus, active
+### Layout model: view, focus, item
 - `View` (`v`): `Split` (Now playing left or top, albums the rest) or `Single` (one page). Remembered.
-- `Focus` (Tab): which page the keys act on; in the single view also the page shown.
-- `active`: whether the focus is shown. **Esc** closes what is open, then turns it off; a move key, Tab, `f`, `s` or `;` turns it
-  on. (The focus does not follow the pointer; that was removed on purpose.) With a song absent only the albums exist.
+- `Focus`: which page the keys act on, **always one of the two**; Tab or the pointer moving over a panel changes it. In the
+  single view also the page shown.
+- `Prompt::item`: whether that page has a highlighted item (each page its own). **Esc** closes what is open, then drops it; a
+  move key or the search brings it back. There is **one** highlight for keys and pointer, drawn as hover: the pointer moving
+  over an item takes it (`Prompt::point`; config `mouse_focus = false` turns the pointer's part off). With a song absent only
+  the albums exist.
 
 ### Keys
 Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,

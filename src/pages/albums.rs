@@ -41,7 +41,10 @@ pub struct State {
 impl Default for State {
     /// Starts sorted by artist, nothing flipped.
     fn default() -> Self {
-        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0, played: false }
+        // The albums start with their first cover highlighted.
+        let mut prompt = Prompt::default();
+        prompt.item = true;
+        Self { prompt, sort: Sort::Artist, reverse: false, seed: 0, played: false }
     }
 }
 
@@ -129,7 +132,9 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     let grid = keys.scroll(VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false)));
     let highlighted = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
     grid.show(ui, |ui, i| {
-        if cell(ui, list[i], side, highlighted == Some(i), covers) {
+        let cover = cell(ui, list[i], side, highlighted == Some(i), covers);
+        st.prompt.point(env.pointed, &cover, i);
+        if cover.clicked() {
             backend.send(Cmd::PlayAlbum(list[i].files.clone()));
             st.played = true;
         }
@@ -137,25 +142,18 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
 }
 
 /// A cover with the album name and the artist under it, filling the cell the grid gives it.
-fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> bool {
+fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
     let tex = covers.get(ui.ctx(), &a.cover, thumb_px(ui, side));
     paint_cover(ui, rect, tex);
     if highlighted {
-        ui.painter().rect_stroke(
-            rect,
-            0.0,
-            egui::Stroke::new(3.0, ui.visuals().strong_text_color()),
-            egui::StrokeKind::Inside,
-        );
-    } else if resp.hovered() {
         ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
     }
     ui.add_space(6.0); // air between the cover and the album name
     ui.add(egui::Label::new(RichText::new(&a.name).strong()).truncate());
     let sub = if a.year.is_empty() { a.artist.clone() } else { format!("{} · {}", a.artist, a.year) };
     ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Thumbnail resolution for an on-screen edge, in 128 px steps so resizing reuses cached files.

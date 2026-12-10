@@ -85,6 +85,8 @@ pub struct Config {
     pub ui_scale: Option<f32>,
     /// Size of the Now playing text and spacing relative to the albums page (1.0 = same as now).
     pub now_playing_scale: f32,
+    /// Whether the pointer focuses the panel and highlights the item it moves over. Off, only the keys do.
+    pub mouse_focus: bool,
     pub keys: Keys,
 }
 
@@ -95,6 +97,7 @@ impl Default for Config {
             mpd_addr: "127.0.0.1:6600".into(),
             ui_scale: None,
             now_playing_scale: 1.0,
+            mouse_focus: true,
             keys: Keys::default(),
         }
     }
@@ -108,6 +111,9 @@ mpd_addr = \"127.0.0.1:6600\"
 
 # Whole-UI scale. Leave unset to remember the last scale used (Ctrl + / Ctrl -).
 # ui_scale = 1.0
+
+# Moving the mouse over a panel or an item focuses it. Set to false to focus with the keys only (clicks still play).
+# mouse_focus = true
 
 # Size of the Now playing text and spacing relative to the albums page.
 now_playing_scale = 1.0

@@ -4,7 +4,7 @@
 use super::options::Target;
 use super::widgets::{Entry, field, guide};
 use crate::{config::Keys, view::Nav};
-use egui::{Align, Event, Id, Key, Ui};
+use egui::{Align, Event, Id, Key, Response, Ui};
 use fastframe_ui::{Input, VirtualList};
 
 /// Which prompt is open above the list.
@@ -30,6 +30,8 @@ pub struct Prompt {
     focus: bool,
     /// The highlighted item (while searching, 0 is the best match).
     pub selected: usize,
+    /// Whether the page has a highlighted item at all: Esc drops it, a move key or the search brings one back.
+    pub item: bool,
     steps: (i32, i32),
     enter: bool,
     /// The list changed under the highlight (a new search): scroll back to the top.
@@ -50,6 +52,7 @@ impl Default for Prompt {
             query: String::new(),
             focus: false,
             selected: 0,
+            item: false,
             steps: (0, 0),
             enter: false,
             top: false,
@@ -79,6 +82,15 @@ impl Prompt {
             Nav::Up => self.steps.1 -= 1,
             Nav::Down => self.steps.1 += 1,
             Nav::Enter => self.enter = true,
+        }
+    }
+
+    /// The pointer moving over item `i` highlights it, as a move key would. Only when it moves, so a list scrolled by
+    /// the keys under a resting pointer keeps the keys' highlight.
+    pub fn point(&mut self, pointed: bool, over: &Response, i: usize) {
+        if pointed && over.hovered() && (self.selected, self.item) != (i, true) {
+            (self.selected, self.item) = (i, true);
+            over.ctx.request_repaint();
         }
     }
 

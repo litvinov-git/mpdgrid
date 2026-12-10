@@ -4,7 +4,8 @@ The pieces that look and behave alike wherever they appear. Use these rather tha
 
 - `guide(ui, entries) -> Option<usize>`: a key guide on a centred line, `[A] Artist [T] Title ...`, with no heading
   (`Entry = (key, name, current)`; the current choice is underlined). Names are the size of the search field's text
-  (`GUIDE_TEXT`). A keycap stays with its name when the line wraps. Returns the clicked entry. Used by the sort list and
+  (`GUIDE_TEXT`). A keycap stays with its name; when one line is not enough, the entries are shared evenly
+  between as few lines as they fit on, as a centred grid whose keycaps line up. Returns the clicked entry. Used by the sort list and
   the options' actions.
 - `entry(key, name, current)`: an entry with its name capitalized.
 - `rows(len, size)`, `row(ui, size, lead, text, trail_w, background)`, `soft(ui)`: the one row every list is made of: a

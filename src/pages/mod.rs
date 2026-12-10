@@ -25,6 +25,8 @@ pub struct Env<'a> {
     pub playlists: &'a [String],
     /// The queue position of the song that is playing.
     pub playing: Option<usize>,
+    /// The pointer moved or clicked this frame and may take the focus (config: `mouse_focus`).
+    pub pointed: bool,
     /// Now playing's text and spacing relative to the albums page (config: `now_playing_scale`).
     pub np_scale: f32,
 }
@@ -96,6 +98,9 @@ pub fn heading(ui: &mut Ui, size: f32, title: &str, subtitle: &str) {
     });
 }
 
+/// The height a tall pane keeps free under the cover (the heading and about seven songs) by shrinking the cover.
+const BELOW_COVER: f32 = 240.0;
+
 /// A cover with something beside it: in a wide pane the cover is on the left and `details` fill the rest, in a tall one the
 /// cover is on top and `details` are below (`details` is told which: true for the wide pane). Now playing and the options pane share it, so the cover is the same size.
 pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl FnOnce(&mut Ui, bool)) {
@@ -108,7 +113,8 @@ pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl
             ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| details(ui, true)));
         });
     } else {
-        let side = avail.x.min(avail.y * 0.55);
+        // The cover takes a bit over half of the height, less when that would crowd out the songs, never under 30%.
+        let side = avail.x.min(avail.y * 0.55).min((avail.y - BELOW_COVER).max(avail.y * 0.3));
         ui.vertical_centered(|ui| draw_cover(ui, cover, side, covers));
         details(ui, false);
     }
