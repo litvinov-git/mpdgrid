@@ -9,7 +9,8 @@ The album grid.
 ## `show(ui, state, focused, env, covers, backend)`
 1. The search field and the sort list, drawn above the grid only while open (`Prompt::field`, `Prompt::sort_list`).
 2. The list: every album in the sort order, or, with a search, the fuzzy matches best first.
-3. The columns: as many as fit `MIN_COVER` (180 pt); the covers are then stretched so the row is filled exactly.
+3. The columns: as many as fit `MIN_COVER` (180 pt); the covers are then stretched to fill the row, less `SPARE` (2 pt): FastFrame counts the columns again
+   from the width inside its scroll area, which can be slightly narrower and would drop a column on an exact fit.
 4. `Prompt::frame` gives the highlight, whether Enter was pressed and where to scroll. Enter plays the highlighted album
    (`Cmd::PlayAlbum`) and closes a search. The options request, if any, is answered here: the highlighted album when the
    grid has the keyboard, else the album of the playing song.

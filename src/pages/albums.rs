@@ -20,6 +20,9 @@ const MIN_COVER: f32 = 180.0;
 /// Height under the cover: album name + artist line (~41) plus the empty space before the next row.
 const TEXT_H: f32 = 48.0;
 
+/// Width left unused when sizing the covers (see `show`).
+const SPARE: f32 = 2.0;
+
 /// The letter in the sort list that flips (reverses) the current order.
 const FLIP: &str = "f";
 
@@ -98,7 +101,9 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
     // Covers grow from MIN_COVER so the columns fill the width; the grid then lays out only the rows in view.
     let gap = ui.spacing().item_spacing.x;
     let cols = ((ui.available_width() + gap) / (MIN_COVER + gap)).floor().max(1.0);
-    let side = ((ui.available_width() - gap * (cols - 1.0)) / cols).floor().max(1.0);
+    // The list measures its width again inside its scroll area, where it can come out a hair narrower: with an exact fit
+    // it would then drop a whole column, so leave a little spare.
+    let side = ((ui.available_width() - SPARE - gap * (cols - 1.0)) / cols).floor().max(1.0);
     // The grid spaces rows by `gap` too; shorten the cell so rows keep the pitch the text height was tuned for.
     let cell_h = side + TEXT_H + ui.spacing().item_spacing.y - gap;
 
