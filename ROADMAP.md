@@ -22,8 +22,6 @@ The look is mostly settled; what is left is making it consistent and fixing smal
   whether to wrap or show a tooltip. Check the pane in the single view with no song playing.
 - [ ] **Spacing pass.** Gaps between the heading, the options and the list; the empty state of a search with no matches; the
   placeholder of a cover that failed to load (a skeleton was ruled out).
-- [ ] **README screenshots.** They predate the wider margins and the fitted Now playing panel.
-
 ### playerctl / MPRIS
 - [x] Built in, with `fastframe-now-playing` (`docs/mpris.md`). Works while mpdgrid is running; for controls while it is
   closed an external bridge (`mpd-mpris`) would be needed, and would clash with this one.

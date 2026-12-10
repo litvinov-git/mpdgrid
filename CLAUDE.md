@@ -118,7 +118,6 @@ pages/options: Options state machine + the pane
   `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` avoids it (not applied by default).
 
 ## Known gaps and ideas
-- The README screenshots predate the wider margins and the fitted Now playing panel.
 - Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
   playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
 - Not verified by hand: the options pane in the single view with no song playing.
