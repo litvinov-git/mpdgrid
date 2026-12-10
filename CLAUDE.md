@@ -4,6 +4,7 @@ A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui +
 TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
 
 Read this file first, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
+`ROADMAP.md` says what comes next: now fonts/cosmetics and playerctl (MPRIS), next playlists, later other backends.
 
 ## Build, run, test
 ```sh
@@ -110,8 +111,8 @@ pages/options: Options state machine + the pane
 - Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
   playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
 - Not verified by hand: mouse clicks on option tiles, the options pane in the single view with no song playing.
-- Ideas the user mentioned or that were discussed: MPRIS / media keys (`fastframe-now-playing`), an Android build, custom desktop
-  icon, grid filling the window height with whole rows.
+- Planned and wished-for work (MPRIS / media keys, playlists, other backends, an Android build, a desktop icon, whole rows in the
+  grid) is in `ROADMAP.md`.
 
 ## History (newest first, see `git log`)
 Options pane, focus/view model, search/sort/options keys, FastFrame components, glow renderer, CLI, README and desktop file. The
