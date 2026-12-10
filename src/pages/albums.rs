@@ -1,10 +1,19 @@
 //! Album grid: click an album to play it. Search, sort and the options of an album open in place.
 
-use super::prompt::{Mode, Out, Prompt, Target, capitalized};
+use super::Env;
+use super::options::Target;
+use super::prompt::{Mode, Out, Prompt};
+use super::tiles::capitalized;
 use super::{paint_cover, paint_placeholder};
-use crate::{backend::{Backend, Cmd}, config::Keys, covers::Covers, library::{self, Album, Sort}, view::Nav};
-use egui::{Align, Event, RichText, Sense, Ui, vec2};
+use crate::{
+    backend::{Backend, Cmd},
+    config::Keys,
+    covers::Covers,
+    library::{self, Album, Sort},
+};
+use egui::{Event, RichText, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
+use std::path::Path;
 
 /// Smallest cover edge; covers grow from here so the columns fill the whole width.
 const MIN_COVER: f32 = 180.0;
@@ -14,39 +23,23 @@ const TEXT_H: f32 = 48.0;
 /// The letter in the sort list that flips (reverses) the current order.
 const FLIP: &str = "f";
 
+/// The album grid's state: the prompts and the highlight (in `prompt`), and the sort order.
 pub struct State {
     pub prompt: Prompt,
     sort: Sort,
     reverse: bool,
     /// Picks the order of the random sort.
     seed: u64,
-    /// The options key was pressed: the next frame says which album they are for.
-    want_options: bool,
-    /// The album the options were asked for, to be taken by the app.
-    target: Option<Target>,
 }
 
 impl Default for State {
+    /// Starts sorted by artist, nothing flipped.
     fn default() -> Self {
-        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0, want_options: false, target: None }
+        Self { prompt: Prompt::default(), sort: Sort::Artist, reverse: false, seed: 0 }
     }
 }
 
 impl State {
-    pub fn nav(&mut self, nav: Nav) {
-        self.prompt.nav(nav);
-    }
-
-    /// Asks for the options of the highlighted album (or, with nothing highlighted, the playing one).
-    pub fn ask_options(&mut self) {
-        self.want_options = true;
-    }
-
-    /// The album the options were asked for, once the grid has found it.
-    pub fn take_target(&mut self) -> Option<Target> {
-        self.target.take()
-    }
-
     /// Feeds one input event: the keys that open the prompts, and the letters of the sort list.
     pub fn handle(&mut self, event: &Event, keys: &Keys) {
         match self.prompt.handle(event, keys) {
@@ -60,13 +53,16 @@ impl State {
         }
     }
 
+    /// Sorts by `sort` (a random order is shuffled anew each time it is picked) and closes the sort list.
     fn pick(&mut self, sort: Sort) {
         self.sort = sort;
         // A new shuffle each time the random order is picked.
-        self.seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        self.seed =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         self.prompt.done_sorting();
     }
 
+    /// Flips the order the other way round and closes the sort list.
     fn toggle_reverse(&mut self) {
         self.reverse = !self.reverse;
         self.prompt.done_sorting();
@@ -74,12 +70,17 @@ impl State {
 }
 
 /// `focused`: the albums have the keyboard, so the highlighted cover is marked.
-/// `playing`: the folder of the song that is playing, for the options when nothing is highlighted.
-pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playing: Option<&str>, albums: &[Album], covers: &mut Covers, backend: &Backend) {
+pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut Covers, backend: &Backend) {
+    let albums = env.albums;
+    // The folder of the song that is playing: where the options go when no album is highlighted.
+    let playing = env.current().and_then(|s| Path::new(&s.file).parent().map(|p| p.to_string_lossy().into_owned()));
     // The search field and the sort list are there only while open, above the grid.
     st.prompt.field(ui, "Search albums", "albums");
-    let tiles: Vec<_> =
-        Sort::ALL.iter().map(|s| (s.key().to_string(), capitalized(s.label()), *s == st.sort)).chain([(FLIP.to_string(), "Flip".to_string(), st.reverse)]).collect();
+    let tiles: Vec<_> = Sort::ALL
+        .iter()
+        .map(|s| (s.key().to_string(), capitalized(s.label()), *s == st.sort))
+        .chain([(FLIP.to_string(), "Flip".to_string(), st.reverse)])
+        .collect();
     if let Some(n) = st.prompt.sort_list(ui, "albums", &tiles) {
         match Sort::ALL.get(n) {
             Some(sort) => st.pick(*sort),
@@ -102,29 +103,23 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, playing: Option<&str>, a
     let cell_h = side + TEXT_H + ui.spacing().item_spacing.y - gap;
 
     // The arrows move the highlight, Enter plays the highlighted album (and closes the search).
-    let reveal = st.prompt.step(list.len(), cols as usize);
-    let top = st.prompt.take_top();
-    let selected = st.prompt.selected;
-    if st.prompt.take_enter() {
-        if let Some(album) = list.get(selected) {
-            backend.send(Cmd::PlayAlbum(album.files.clone()));
-            if st.prompt.mode == Mode::Search {
-                st.prompt.close_search();
-                return;
-            }
+    let keys = st.prompt.frame(list.len(), cols as usize);
+    let selected = keys.selected;
+    if keys.enter
+        && let Some(album) = list.get(selected)
+    {
+        backend.send(Cmd::PlayAlbum(album.files.clone()));
+        if st.prompt.close_after_play() {
+            return;
         }
     }
-    if std::mem::take(&mut st.want_options) {
-        let album = if focused { list.get(selected).map(|a| a.dir.as_str()) } else { playing };
-        st.target = album.map(|dir| Target::Album(dir.to_string()));
-    }
+    st.prompt.answer_options(
+        focused,
+        || list.get(selected).map(|a| Target::Album(a.dir.clone())),
+        || playing.map(Target::Album),
+    );
 
-    let mut grid = VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false));
-    if top {
-        grid = grid.scroll_to(0, Some(Align::Min));
-    } else if reveal {
-        grid = grid.scroll_to(selected, None);
-    }
+    let grid = keys.scroll(VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false)));
     let highlighted = (focused && st.prompt.mode != Mode::Sort).then_some(selected);
     grid.show(ui, |ui, i| {
         if cell(ui, list[i], side, highlighted == Some(i), covers) {
@@ -141,7 +136,12 @@ fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Cover
         None => paint_placeholder(ui, rect),
     }
     if highlighted {
-        ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(3.0, ui.visuals().strong_text_color()), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(3.0, ui.visuals().strong_text_color()),
+            egui::StrokeKind::Inside,
+        );
     } else if resp.hovered() {
         ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
     }

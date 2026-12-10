@@ -1,5 +1,5 @@
 # mpdgrid
-A dead simple (~1100 lines) and gravely fast (~100 ms to a window once the cover cache is warm) music player for people who listen in albums.
+A dead simple (~2,100 lines of code) and gravely fast (~100 ms to a window once the cover cache is warm) music player for people who listen in albums.
 
 ![mpdgrid showing the album grid next to the now playing page](screenshot.png)
 
@@ -16,4 +16,31 @@ You need a running MPD with your music in its database, and a recent Rust toolch
 cargo run --release
 ```
 
-On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`. The window shows Now playing and the albums side by side (`v` switches to one page at a time), and Tab moves the focus between them (clicking the bar at the bottom does too). `I` `J` `K` `L` move like the arrow keys, Enter plays the highlighted album or song, and `Space` plays and pauses. Esc closes whatever is open and then unfocuses; moving the pointer into the other pane moves the focus to it. `f` opens a search field that fuzzy-filters the focused page, the albums or the songs of the queue (Enter plays the best match, or the one you moved to), `s` opens its sort options (a letter each: albums by artist, title, year, new or randomly, and a flip; the queue by number, randomly or flipped), `;` opens the options in place of Now playing: the cover and details of the highlighted album or song (or of the one that is playing, when nothing is highlighted), and `A` adds it to a stored playlist, `Q` queues it, `N` starts a new playlist with it, and `?` lists all the keybinds. They can be changed in the `[keys]` section of the config.
+On the first run a config is created at `~/.config/mpdgrid/config.toml`. Set `music_dir` to the same directory as `music_directory` in your `mpd.conf`.
+
+The window shows Now playing and the albums side by side. One of them has the focus, and the keys act on it.
+
+### Keys
+| Key | What it does |
+| --- | --- |
+| `Tab` | Move the focus between Now playing and the albums (clicking the bar at the bottom does too). |
+| `v` | Switch between the side-by-side view and one page at a time. The choice is remembered. |
+| `i` `k` `j` `l`, or the arrows | Move the highlight (up, down, left, right). |
+| `Enter` | Play the highlighted album or song. |
+| `Space` | Play or pause. |
+| `f` | Search the focused page, the albums or the songs of the queue: a field opens and the list is fuzzy-filtered as you type. `Enter` plays the best match (or the one you moved to with the arrows), `Esc` closes it. |
+| `s` | Sort the focused page by a single letter. Albums: `A` artist, `T` title, `Y` year, `N` new, `R` random, `F` flips the order. The queue: `N` number (the album's order), `R` random, `F` flip. Sorting the queue reorders MPD's queue; the song that is playing keeps playing. |
+| `;` | Options for the highlighted album or song (see below). |
+| `?` | List the keybinds. |
+| `Esc` | Close what is open, then unfocus. |
+| `Ctrl` `+` / `-` | Zoom. The scale is remembered unless the config sets `ui_scale`. |
+
+Moving the pointer into the other pane moves the focus to it. The keys `f`, `s`, `?`, `v`, `;` and `i` `k` `j` `l` can be changed in the `[keys]` section of the config.
+
+### Options
+`;` replaces Now playing with a pane showing the cover and the details of the highlighted album or song, or of the one that is playing when nothing is highlighted (after `Esc`). Below them:
+- `A` adds it to a stored playlist (pick one with `1` to `9`),
+- `Q` adds it to the end of the queue,
+- `N` starts a new stored playlist with it (type the name and press `Enter`).
+
+`Esc` goes back a step or closes the pane.

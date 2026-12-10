@@ -1,0 +1,23 @@
+# `src/pages/albums.rs`
+
+The album grid.
+
+## State
+`State { prompt: Prompt, sort, reverse, seed }`. `handle(event, keys)` passes an event to the prompt and applies a sort letter
+(`a`, `t`, `y`, `n`, `r`; `f` flips). `pick` and `toggle_reverse` close the sort list; picking `Random` reshuffles.
+
+## `show(ui, state, focused, env, covers, backend)`
+1. The search field and the sort list, drawn above the grid only while open (`Prompt::field`, `Prompt::sort_list`).
+2. The list: every album in the sort order, or, with a search, the fuzzy matches best first.
+3. The columns: as many as fit `MIN_COVER` (180 pt); the covers are then stretched so the row is filled exactly.
+4. `Prompt::frame` gives the highlight, whether Enter was pressed and where to scroll. Enter plays the highlighted album
+   (`Cmd::PlayAlbum`) and closes a search. The options request, if any, is answered here: the highlighted album when the
+   grid has the keyboard, else the album of the playing song.
+5. `VirtualList::grid` (FastFrame) lays out only the rows in view; `cell` draws one cover with its name and artist and the
+   white frame on the highlighted one.
+
+## Details
+- The grid uses one gap for rows and columns, so the cell height is shortened by (gap - item spacing) to keep the row pitch
+  the text height (`TEXT_H`) was tuned for.
+- Thumbnails come in 128 px steps (`thumb_px`).
+- The sort list's letters are fixed here; the search/sort/options keys come from `[keys]`.

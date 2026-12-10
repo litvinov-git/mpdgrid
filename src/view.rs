@@ -14,6 +14,7 @@ pub enum View {
 }
 
 impl View {
+    /// The other view.
     pub fn toggled(self) -> View {
         match self {
             View::Split => View::Single,
@@ -30,6 +31,7 @@ pub enum Focus {
 }
 
 impl Focus {
+    /// The other page.
     pub fn toggled(self) -> Focus {
         match self {
             Focus::Albums => Focus::NowPlaying,

@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+/// The text of `--help`.
 pub const USAGE: &str = "\
 An album-focused MPD frontend.
 
@@ -18,6 +19,7 @@ OPTIONS:
     -V, --version    Print the version
 ";
 
+/// What the command line asks for.
 #[derive(Debug, PartialEq)]
 pub enum Cli {
     Run { config: Option<PathBuf> },
@@ -25,6 +27,7 @@ pub enum Cli {
     Version,
 }
 
+/// Reads the arguments (without the program name); unknown flags and extra arguments are errors.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, String> {
     let mut config = None;
     let mut only_paths = false; // after `--`, dashes no longer mean flags

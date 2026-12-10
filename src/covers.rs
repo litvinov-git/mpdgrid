@@ -7,11 +7,12 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
+/// What identifies a cover: its image file or, failing that, the track whose embedded art or MPD's `albumart` it is.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Cover {
     pub file: Option<PathBuf>,
@@ -21,12 +22,15 @@ pub struct Cover {
     pub stamp: String,
 }
 
+/// A cover at one thumbnail size.
 type Key = (Cover, u32);
+/// The jobs waiting for a worker (the most recent is taken first) and the signal that wakes the workers.
 type Queue = Arc<(Mutex<Vec<Key>>, Condvar)>;
 
 /// MPD allows 10 connections by default, so loading is capped well below that.
 const WORKERS: usize = 4;
 
+/// The cover cache the pages draw from: textures in memory, thumbnails on disk, and a pool of loader threads.
 pub struct Covers {
     addr: String,
     disk: Option<PathBuf>,
@@ -39,9 +43,19 @@ pub struct Covers {
 }
 
 impl Covers {
+    /// Makes an empty cache; `addr` is MPD's address, for covers that are embedded in the music files.
     pub fn new(addr: String) -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { addr, disk: crate::config::dirs().map(|d| d.cache.join("covers")), cache: HashMap::new(), pending: HashSet::new(), queue: Default::default(), started: false, tx, rx }
+        Self {
+            addr,
+            disk: crate::config::dirs().map(|d| d.cache.join("covers")),
+            cache: HashMap::new(),
+            pending: HashSet::new(),
+            queue: Default::default(),
+            started: false,
+            tx,
+            rx,
+        }
     }
 
     /// Returns the texture if loaded; otherwise queues it for loading and returns None.
@@ -50,7 +64,8 @@ impl Covers {
         if !self.started {
             self.started = true;
             for _ in 0..WORKERS {
-                let (q, tx, ctx, addr, disk) = (self.queue.clone(), self.tx.clone(), ctx.clone(), self.addr.clone(), self.disk.clone());
+                let (q, tx, ctx, addr, disk) =
+                    (self.queue.clone(), self.tx.clone(), ctx.clone(), self.addr.clone(), self.disk.clone());
                 std::thread::spawn(move || worker(q, tx, ctx, addr, disk));
             }
         }
@@ -92,12 +107,16 @@ fn worker(queue: Queue, tx: Sender<(Key, Option<ColorImage>)>, ctx: Context, add
     }
 }
 
+/// Loads a thumbnail: from the disk cache, else decoded and downscaled from the source (and cached for next time).
 fn load(cover: &Cover, addr: &str, size: u32, disk: Option<&Path>) -> Option<ColorImage> {
     let cached = disk.map(|d| d.join(format!("{:016x}.jpg", cache_key(cover, size))));
     if let Some(img) = cached.as_ref().and_then(|p| image::open(p).ok()) {
         return Some(to_color(&img));
     }
-    let bytes = cover.file.as_ref().and_then(|p| std::fs::read(p).ok())
+    let bytes = cover
+        .file
+        .as_ref()
+        .and_then(|p| std::fs::read(p).ok())
         .or_else(|| binary(addr, "readpicture", &cover.track))
         .or_else(|| binary(addr, "albumart", &cover.track))?;
     let thumb = image::load_from_memory(&bytes).ok()?.thumbnail(size, size);
@@ -112,6 +131,7 @@ fn load(cover: &Cover, addr: &str, size: u32, disk: Option<&Path>) -> Option<Col
     Some(to_color(&thumb))
 }
 
+/// Converts a decoded image to the format egui uploads as a texture.
 fn to_color(img: &image::DynamicImage) -> ColorImage {
     let rgba = img.to_rgba8();
     ColorImage::from_rgba_unmultiplied([rgba.width() as _, rgba.height() as _], rgba.as_raw())

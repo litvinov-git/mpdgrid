@@ -32,15 +32,33 @@ pub struct Keys {
 impl Default for Keys {
     fn default() -> Self {
         let key = |k: &str| k.to_string();
-        Self { search: key("f"), sort: key("s"), help: key("?"), view: key("v"), options: key(";"), up: key("i"), down: key("k"), left: key("j"), right: key("l") }
+        Self {
+            search: key("f"),
+            sort: key("s"),
+            help: key("?"),
+            view: key("v"),
+            options: key(";"),
+            up: key("i"),
+            down: key("k"),
+            left: key("j"),
+            right: key("l"),
+        }
     }
 }
 
 impl Keys {
+    /// Every key must be one character, and no two may be the same.
     fn check(&self) -> Result<(), String> {
         let all = [
-            ("search", &self.search), ("sort", &self.sort), ("help", &self.help), ("view", &self.view), ("options", &self.options),
-            ("up", &self.up), ("down", &self.down), ("left", &self.left), ("right", &self.right),
+            ("search", &self.search),
+            ("sort", &self.sort),
+            ("help", &self.help),
+            ("view", &self.view),
+            ("options", &self.options),
+            ("up", &self.up),
+            ("down", &self.down),
+            ("left", &self.left),
+            ("right", &self.right),
         ];
         for (name, key) in all {
             if key.chars().count() != 1 || key.chars().any(char::is_control) {
@@ -56,6 +74,7 @@ impl Keys {
     }
 }
 
+/// The settings from `config.toml`. Every field has a default, and unknown keys (such as the old `layouts`) are ignored.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -81,6 +100,7 @@ impl Default for Config {
     }
 }
 
+/// The file written on the first run (commented, with the defaults).
 const DEFAULT_FILE: &str = "\
 # Same directory as music_directory in mpd.conf
 music_dir = \"~/Music\"
@@ -132,6 +152,7 @@ impl Config {
     }
 }
 
+/// Replaces a leading `~` with the home folder.
 fn expand_home(p: PathBuf) -> PathBuf {
     match (p.strip_prefix("~"), dirs::home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),

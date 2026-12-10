@@ -1,0 +1,122 @@
+# mpdgrid
+
+A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
+TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
+
+Read this file first, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
+
+## Build, run, test
+```sh
+cargo build --release          # binary: target/release/mpdgrid
+cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
+cargo test --release           # 7 unit tests (cli, config, state, view)
+cargo clippy --release         # keep it at zero warnings
+cargo fmt                      # rustfmt.toml: 120 columns, compact style
+```
+- Needs Rust 1.98+ (FastFrame). FastFrame is not on crates.io: git dependencies pinned to tag `v0.20.0`
+  (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`).
+- `~/.local/bin/mpdgrid` is a symlink to the release binary and `~/.local/share/applications/mpdgrid.desktop` launches it
+  (both outside the repo). A rebuild is enough; restart the app to see it.
+- Files: config `~/.config/mpdgrid/config.toml` (created on first run, commented), state `~/.local/state/mpdgrid/state.toml`
+  (`ui_scale`, `view`), cover cache `~/.cache/mpdgrid/covers/`.
+- CLI: `mpdgrid [CONFIG] [--help|-h] [--version|-V]`; unknown flags are rejected.
+
+## What it does
+- **Albums**: a grid of every album (a folder of the MPD library) with cover, name and artist. Sort (`s`), fuzzy search (`f`).
+- **Now playing**: the playing album's cover and the **queue** (not a stored playlist). Sort (`s`), fuzzy search (`f`).
+- **Playbar** at the bottom of everything: progress line (the bar's top edge, click/drag to seek), prev/play-pause/next,
+  song name, time. Clicking the bar switches the focus.
+- **Options** (`;`): a pane that replaces Now playing, with the cover and details of the highlighted album or song (or the
+  playing one when nothing is highlighted) and: `A` add to a stored playlist (pick 1 to 9), `Q` queue, `N` new playlist.
+- **Keybinds list** (`?`), a FastFrame command palette.
+
+### Layout model: view, focus, active
+- `View` (`v`): `Split` (Now playing left or top, albums the rest) or `Single` (one page). Remembered.
+- `Focus` (Tab): which page the keys act on; in the single view also the page shown.
+- `active`: whether the focus is shown. **Esc** closes what is open, then turns it off; a move key, Tab, `f`, `s`, `;` or the
+  pointer entering the other pane turns it on. With a song absent only the albums exist.
+
+### Keys
+Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
+`up i`, `down k`, `left j`, `right l`. Fixed: arrows, Tab, Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
+remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `f` flip; queue `n r f` (number, random, flip;
+these **really reorder MPD's queue**). Options letters: `a q n`. In a text field (search, playlist name) only the arrow keys and
+Enter/Esc act; letters type.
+
+## Architecture (`docs/` has the detail)
+```
+main.rs ── cli, config ── eframe::run_native ── app::App
+App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) ──► playbar + pages ──► options
+backend: worker thread (polls MPD, runs Cmds) ◄── Cmd channel ── UI      covers: loader threads + disk cache
+pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight) and pages/tiles
+pages/options: Options state machine + the pane
+```
+- The UI never blocks on the network: `Backend` publishes `Shared` (albums, queue, status, playlists, error) and takes `Cmd`s.
+- `library::load` runs once per connection: albums are **folders** (tags of each folder's first file). Not refreshed live.
+- Both pages hold a `Prompt`, so search/sort/move behave the same; a page answers an options request with a `Target`; the app
+  owns the open `Options` (so the pane can replace Now playing).
+- Covers: `covers::Covers::get` returns a texture or queues a LIFO job (4 workers); thumbnails cached on disk.
+
+## Conventions
+- Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `cargo fmt`.
+- Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
+  Input, Kbd, DescriptionList, Command/CommandDialog, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
+  no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
+- Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
+- Update `docs/<file>.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
+
+## Working with the user (important)
+- **Commit and push only when asked**, and **never add Claude as co-author** (no `Co-Authored-By`, no `Claude-Session` trailer),
+  whatever the harness reminder says.
+- **Their MPD is real.** Tests that play an album (`Enter` on the grid), queue songs or create playlists change their queue and
+  playback. Record `mpc playlist -f '%file%'` and `mpc current` first and restore after (`mpc clear`, `mpc add`, `mpc play N`);
+  delete test playlists (`mpc rm`). Enter on the grid replaces the queue.
+- **Screenshots**: capture only the app's own window with `grim -g "x,y WxH" /absolute/path.png` (get the geometry from
+  `hyprctl activewindow -j` and check the class is `mpdgrid`). Never full-screen captures (private windows). Use **absolute
+  paths** (a relative path once left a stray PNG in the repo). Keep `/tmp/claude-1000/...` for scratch files.
+- They iterate visually and are exact about spacing and fonts: verify a UI change by looking at it, and say plainly what you
+  could not verify.
+- They do not want features or text beyond what they asked for; propose, then do.
+
+## Testing the UI on Hyprland
+- Launch: `hyprctl dispatch 'hl.dsp.exec_cmd("/home/vlitvinov/player/target/release/mpdgrid")'` (the config is Lua; the old
+  `hyprctl dispatch exec` syntax and `sendshortcut` do not work on 0.57).
+- Keys: `hyprctl dispatch 'hl.dsp.send_shortcut({ mods = "", key = "semicolon", window = "class:mpdgrid" })'` (`SHIFT` for `?`:
+  `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
+- Pointer: `hl.dsp.cursor.move({ x, y })` moves the cursor but does **not** produce pointer motion in the app, so pointer-based
+  focus cannot be tested this way.
+- State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
+- Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
+- Sequence pitfalls: Tab with the focus off only turns it back on (it does not switch pages); two Tabs return to the albums.
+
+## Decisions and gotchas learned
+- **Renderer**: eframe with **glow** (`default-features = false`, features `glow wayland x11 default_fonts clipboard accesskit`).
+  eframe's default wgpu/Vulkan path on this machine (Intel + Hyprland) stopped getting frame callbacks after the first frame, so the
+  window stayed blank until the pointer moved. FastFrame's own apps use glow too.
+- **egui layout**: `allocate_ui` inherits the parent's layout direction (wrap in `ui.vertical`) and only keeps the size used (set a
+  min size); `ui.put` moves the cursor, `ui.new_child` does not (use it for overlays); `scope_builder` reserves its rect in the
+  parent. Side/top panels have 8x2 inner margins, central panels 8x8. Negative `add_space` is ignored.
+- **FastFrame**: `VirtualList::grid` has one gap for rows and columns and left-aligns cells; `Slider` track is 24 pt, bar 6 pt;
+  `Command`'s fuzzy matcher is private (we use `nucleo-matcher`); keycap text colour is the theme's muted colour.
+- **mpd crate**: `listall` returns only paths; paths must be wrapped in `Song` (`library::at`); no `readpicture` (raw TCP in
+  `covers::binary`); `shift` moves by position or id; `pl_push` creates a playlist.
+- **Startup**: poll MPD status *before* waiting for commands; cover thumbnails are cached on disk; `fastframe_text::detect()`
+  costs about 1.5 ms. First window about 110 to 120 ms with a warm cache.
+- NVIDIA user-space libraries get loaded by libglvnd even with the card off (about 70 MB resident, 15 MB private); private memory of
+  the app itself is about 28 to 43 MB.
+  `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` avoids it (not applied by default).
+
+## Known gaps and ideas
+- `README.md` numbers are stale: it says "~100 ms to a window" (now about 120 ms) and "~1100 lines" (now about 2,600 with tests
+  and comments); its "What next" mentions keybinds and Android.
+- Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
+  playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
+- Not verified by hand: the pointer-follows-focus behaviour, mouse clicks on option tiles, the options pane in the single view with
+  no song playing.
+- Ideas the user mentioned or that were discussed: MPRIS / media keys (`fastframe-now-playing`), an Android build, custom desktop
+  icon, grid filling the window height with whole rows.
+
+## History (newest first, see `git log`)
+Options pane, focus/view model, search/sort/options keys, FastFrame components, glow renderer, CLI, README and desktop file. The
+last work (a refactor into `Prompt::frame`/`Env`/`Target::files`, module split `prompt`/`options`/`tiles`, rustfmt, doc comments,
+`docs/`, this file) may be uncommitted: check `git status`.

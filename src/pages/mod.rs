@@ -2,14 +2,36 @@ pub mod albums;
 pub mod now_playing;
 pub mod options;
 pub mod prompt;
+pub mod tiles;
 
+use crate::library::Album;
 use egui::{Align2, Color32, FontId, Rect, Ui, text::LayoutJob};
+use mpd::Song;
+
+/// What the pages work from: the library, the queue, the stored playlists and what is playing.
+pub struct Env<'a> {
+    pub albums: &'a [Album],
+    pub queue: &'a [Song],
+    pub playlists: &'a [String],
+    /// The queue position of the song that is playing.
+    pub playing: Option<usize>,
+    /// Now playing's text and spacing relative to the albums page (config: `now_playing_scale`).
+    pub np_scale: f32,
+}
+
+impl Env<'_> {
+    /// The song that is playing.
+    pub fn current(&self) -> Option<&Song> {
+        self.playing.and_then(|p| self.queue.get(p))
+    }
+}
 
 /// Paints an empty placeholder where a cover would be.
 pub fn paint_placeholder(ui: &Ui, rect: Rect) {
     ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
 }
 
+/// Minutes and seconds, as `3:07`.
 pub fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)

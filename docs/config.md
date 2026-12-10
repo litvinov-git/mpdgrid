@@ -1,0 +1,22 @@
+# `src/config.rs`
+
+The settings: TOML at `~/.config/mpdgrid/config.toml` (or the path given on the command line). Written with commented
+defaults on the first run.
+
+## `Config`
+`music_dir` (the same folder as `music_directory` in `mpd.conf`, used to find cover images; `~` is expanded),
+`mpd_addr`, `ui_scale` (optional; when unset the last Ctrl +/- scale is remembered), `now_playing_scale` (Now playing's
+text size relative to the albums, clamped to 0.25 to 4), and `keys`.
+
+## `Keys`
+Single characters: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `up`/`down`/`left`/`right`
+(`i`/`k`/`j`/`l`). `check` rejects anything that is not exactly one character and any two keys that are equal. The
+arrows, Tab, Enter, Esc, Space and the letters inside the sort list and the options are fixed.
+
+## Behaviour
+- Unknown keys are ignored, so old configs (with the removed `layouts` list) still load.
+- `dirs()` returns the config/state/cache folders from `fastframe-dirs` (`~/.config/mpdgrid`, `~/.local/state/mpdgrid`,
+  `~/.cache/mpdgrid` on Linux). `state.rs` and `covers.rs` use it too.
+- An explicit path that does not exist is an error; the default path is created if missing.
+- `dirs` (the crate) is still used for the default music folder and `~` expansion.
+- Tests: the default file parses and is valid; key checks; an old config with `layouts` loads.

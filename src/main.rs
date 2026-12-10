@@ -1,3 +1,5 @@
+//! mpdgrid: an album-focused MPD frontend (egui + FastFrame). See `CLAUDE.md` and `docs/` for how it fits together.
+
 mod app;
 mod backend;
 mod cli;
@@ -10,6 +12,7 @@ mod state;
 mod theme;
 mod view;
 
+/// Reads the command line and the config, then opens the window.
 fn main() -> eframe::Result {
     let config = match cli::parse(std::env::args_os().skip(1)) {
         Ok(cli::Cli::Run { config }) => config,

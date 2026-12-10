@@ -4,6 +4,7 @@
 use egui::Color32;
 use fastframe_ui::{BaseColors, Colors, KeycapStyle, Look, Shape, Theme, Weight};
 
+/// Sets the fonts and the look (colours, square corners) on the egui context. Call it once, before the first frame.
 pub fn install(ctx: &egui::Context) {
     // Platform UI font + installed fallbacks (CJK, Arabic, ...), rendered with the desktop's hinting and antialiasing.
     let rendering = fastframe_text::detect();
@@ -27,7 +28,12 @@ pub fn install(ctx: &egui::Context) {
     };
     let theme = Theme::uniform("mpdgrid", Colors::from_base("mpdgrid", true, &base));
     // Keycaps stand out: bold letters on a clearly outlined cap.
-    let keycap = KeycapStyle { outline: true, weight: Some(Weight::Bold), border: Some(rgb(0x70707a)), ..KeycapStyle::default() };
+    let keycap = KeycapStyle {
+        outline: true,
+        weight: Some(Weight::Bold),
+        border: Some(rgb(0x70707a)),
+        ..KeycapStyle::default()
+    };
     let shape = Shape { radius: 0.0, radius_lg: 0.0, keycap, ..Shape::default() };
     fastframe_ui::set_look(ctx, Look::new("mpdgrid", shape).with_theme(theme).egui_visuals(true));
     ctx.set_theme(egui::Theme::Dark);

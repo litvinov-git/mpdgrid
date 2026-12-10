@@ -1,124 +1,18 @@
 //! What the album grid and the queue have in common: the search field and the sort list, drawn in place above the
-//! items and driven by single keys, and the options of an item (add to a playlist, queue, new playlist).
+//! items and driven by single keys.
 
-use crate::{backend::{Backend, Cmd}, config::Keys, view::Nav};
-use egui::{Align, Event, Id, Key, Layout, Rect, RichText, Sense, Ui, UiBuilder, vec2};
-use fastframe_ui::{Input, Kbd, input_styles};
+use super::options::Target;
+use super::tiles::{Tile, tile_height, tiles_in};
+use crate::{config::Keys, view::Nav};
+use egui::{Align, Event, Id, Key, Sense, Ui, vec2};
+use fastframe_ui::{Input, VirtualList, input_styles};
 
-/// Size of a tile (a keycap and a name), in points.
-const TILE_W: f32 = 120.0;
-const TILE_H: f32 = 32.0;
-
+/// Which prompt is open above the list.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
     Idle,
     Search,
     Sort,
-}
-
-/// What the options of an item can do with it.
-pub enum Action {
-    /// Add it to the end of the queue.
-    Queue,
-    /// Add it to a stored playlist.
-    AddTo(String),
-    /// Make a new stored playlist with it.
-    New(String),
-}
-
-impl Action {
-    /// Carries the action out for these files.
-    pub fn send(self, files: Vec<String>, backend: &Backend) {
-        match self {
-            Action::Queue => backend.send(Cmd::Queue(files)),
-            Action::AddTo(name) | Action::New(name) => backend.send(Cmd::Playlist(name, files)),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Stage {
-    /// Add to, queue or new.
-    Menu,
-    /// Which playlist to add to.
-    Playlists,
-    /// The name of the new playlist.
-    Name,
-}
-
-/// The album or song the options are for.
-#[derive(Clone)]
-pub enum Target {
-    /// An album, by its folder in the library.
-    Album(String),
-    /// A song, by its file in the library.
-    Song(String),
-}
-
-/// The options of an item: what to do with it, one step at a time.
-pub struct Options {
-    pub target: Target,
-    stage: Stage,
-    name: String,
-    /// The name field has just opened and takes the keyboard.
-    focus: bool,
-}
-
-pub enum Step {
-    Stay,
-    Close,
-    Do(Action),
-}
-
-impl Options {
-    pub fn new(target: Target) -> Self {
-        Self { target, stage: Stage::Menu, name: String::new(), focus: false }
-    }
-
-    /// Options are open and no text field is: no key should reach a widget behind them.
-    pub fn swallows_keys(&self) -> bool {
-        self.stage != Stage::Name
-    }
-
-    /// One key event: a letter picks an option, Escape (or the options key) steps back or closes.
-    pub fn handle(&mut self, event: &Event, close: &str, playlists: &[String]) -> Step {
-        let pressed = |k: Key| matches!(event, Event::Key { key, pressed: true, .. } if *key == k);
-        let text = if let Event::Text(t) = event { Some(t.to_lowercase()) } else { None };
-        match self.stage {
-            Stage::Menu if pressed(Key::Escape) || text.as_deref() == Some(close) => Step::Close,
-            Stage::Menu => match text.as_deref() {
-                Some("a") => {
-                    self.stage = Stage::Playlists;
-                    Step::Stay
-                }
-                Some("q") => Step::Do(Action::Queue),
-                Some("n") => {
-                    self.stage = Stage::Name;
-                    self.focus = true;
-                    Step::Stay
-                }
-                _ => Step::Stay,
-            },
-            Stage::Playlists if pressed(Key::Escape) || text.as_deref() == Some(close) => {
-                self.stage = Stage::Menu;
-                Step::Stay
-            }
-            Stage::Playlists => {
-                let index = text.and_then(|t| t.parse::<usize>().ok()).and_then(|d| d.checked_sub(1));
-                match index.and_then(|i| playlists.get(i)) {
-                    Some(name) => Step::Do(Action::AddTo(name.clone())),
-                    None => Step::Stay,
-                }
-            }
-            Stage::Name if pressed(Key::Escape) => {
-                self.stage = Stage::Menu;
-                self.name.clear();
-                Step::Stay
-            }
-            Stage::Name if pressed(Key::Enter) && !self.name.trim().is_empty() => Step::Do(Action::New(self.name.trim().to_string())),
-            Stage::Name => Step::Stay,
-        }
-    }
 }
 
 /// What an event did that its page has to carry out.
@@ -142,11 +36,27 @@ pub struct Prompt {
     pub top: bool,
     /// Scroll the highlight into view this frame.
     pub reveal: bool,
+    /// The options key was pressed: the page says which item they are for on its next frame.
+    want_options: bool,
+    /// The item the options were asked for, to be taken by the app.
+    target: Option<Target>,
 }
 
 impl Default for Prompt {
+    /// Nothing open, the highlight on the first item.
     fn default() -> Self {
-        Self { mode: Mode::Idle, query: String::new(), focus: false, selected: 0, steps: (0, 0), enter: false, top: false, reveal: false }
+        Self {
+            mode: Mode::Idle,
+            query: String::new(),
+            focus: false,
+            selected: 0,
+            steps: (0, 0),
+            enter: false,
+            top: false,
+            reveal: false,
+            want_options: false,
+            target: None,
+        }
     }
 }
 
@@ -161,6 +71,7 @@ impl Prompt {
         self.mode == Mode::Search
     }
 
+    /// Records a move or Enter; the page applies them in `frame`.
     pub fn nav(&mut self, nav: Nav) {
         match nav {
             Nav::Left => self.steps.0 -= 1,
@@ -169,6 +80,28 @@ impl Prompt {
             Nav::Down => self.steps.1 += 1,
             Nav::Enter => self.enter = true,
         }
+    }
+
+    /// Asks for the options of the highlighted item (or, with nothing highlighted, the playing one).
+    pub fn ask_options(&mut self) {
+        self.want_options = true;
+    }
+
+    /// Answers an options request: the highlighted item's when the page has the keyboard, else the playing one's.
+    pub fn answer_options(
+        &mut self,
+        focused: bool,
+        highlighted: impl FnOnce() -> Option<Target>,
+        playing: impl FnOnce() -> Option<Target>,
+    ) {
+        if std::mem::take(&mut self.want_options) {
+            self.target = if focused { highlighted() } else { playing() };
+        }
+    }
+
+    /// The item the options were asked for, once its page has found it.
+    pub fn take_target(&mut self) -> Option<Target> {
+        self.target.take()
     }
 
     /// The keys that open and close the prompts. Sort letters go back to the page.
@@ -184,7 +117,9 @@ impl Prompt {
                 self.focus = true;
             }
             (Mode::Search, _) if pressed(Key::Escape) => self.close_search(),
-            (Mode::Sort, Event::Text(t)) if t.chars().count() == 1 => return Out::Sort(t.chars().next().unwrap().to_ascii_lowercase()),
+            (Mode::Sort, Event::Text(t)) if t.chars().count() == 1 => {
+                return Out::Sort(t.chars().next().unwrap().to_ascii_lowercase());
+            }
             (Mode::Sort, _) if pressed(Key::Escape) => self.mode = Mode::Idle,
             _ => {}
         }
@@ -212,7 +147,12 @@ impl Prompt {
             return;
         }
         let id = Id::unique(("search", salt));
-        let typed = Input::search(&mut self.query).id(id).style(&input_styles::Inline).placeholder(placeholder).width(ui.available_width()).show(ui);
+        let typed = Input::search(&mut self.query)
+            .id(id)
+            .style(&input_styles::Inline)
+            .placeholder(placeholder)
+            .width(ui.available_width())
+            .show(ui);
         if typed.response.changed() {
             self.selected = 0;
             self.top = true;
@@ -224,7 +164,7 @@ impl Prompt {
     }
 
     /// The "Sort by:" line and the tiles, while sorting. Returns the tile that was clicked.
-    pub fn sort_list(&mut self, ui: &mut Ui, salt: &str, tiles: &[(String, String, bool)]) -> Option<usize> {
+    pub fn sort_list(&mut self, ui: &mut Ui, salt: &str, tiles: &[Tile]) -> Option<usize> {
         if self.mode != Mode::Sort {
             return None;
         }
@@ -243,7 +183,7 @@ impl Prompt {
 
     /// Applies the moves that came in since the last frame to a list of `len` items in rows of `cols`.
     /// Returns whether the highlight must be scrolled into view.
-    pub fn step(&mut self, len: usize, cols: usize) -> bool {
+    fn step(&mut self, len: usize, cols: usize) -> bool {
         let steps = std::mem::take(&mut self.steps);
         let moved = steps != (0, 0) && len > 0;
         if moved {
@@ -254,91 +194,45 @@ impl Prompt {
         moved || std::mem::take(&mut self.reveal) || self.top
     }
 
-    /// Enter was pressed since the last frame.
-    pub fn take_enter(&mut self) -> bool {
-        std::mem::take(&mut self.enter)
-    }
-
-    /// Whether the list has to jump back to the top this frame (and forgets it).
-    pub fn take_top(&mut self) -> bool {
-        std::mem::take(&mut self.top)
-    }
-}
-
-/// A label with a capital first letter, for the names of the sort tiles.
-pub fn capitalized(label: &str) -> String {
-    let mut label = label.to_string();
-    if let Some(first) = label.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    label
-}
-
-/// The height of `n` tiles laid out across `width`.
-fn tile_height(width: f32, n: usize) -> f32 {
-    let cols = ((width / TILE_W).floor() as usize).clamp(1, n.max(1));
-    n.div_ceil(cols) as f32 * TILE_H
-}
-
-/// Fixed-size tiles (a keycap and a name; bold when set) over `rect`, as many columns as fit, so a wide space gives one
-/// row and a narrow one a single column. `spread` divides the free width evenly between the columns; without it the
-/// tiles are packed together and centred. Either way they are centred vertically. Returns the tile that was clicked.
-fn tiles_in(ui: &mut Ui, rect: Rect, tiles: &[(String, String, bool)], spread: bool) -> Option<usize> {
-    let cols = ((rect.width() / TILE_W).floor() as usize).clamp(1, tiles.len().max(1));
-    let pitch = if spread { rect.width() / cols as f32 } else { TILE_W.min(rect.width()) };
-    let left = if spread { rect.min.x } else { rect.center().x - pitch * cols as f32 / 2.0 };
-    let top = rect.center().y - tiles.len().div_ceil(cols) as f32 * TILE_H / 2.0;
-    let mut chosen = None;
-    let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
-    for (n, (key, name, bold)) in tiles.iter().enumerate() {
-        let origin = egui::pos2(left + (n % cols) as f32 * pitch, top + (n / cols) as f32 * TILE_H);
-        let tile = UiBuilder::new().max_rect(Rect::from_min_size(origin, vec2(pitch, TILE_H))).layout(Layout::left_to_right(Align::Center));
-        inner.scope_builder(tile, |ui| {
-            ui.add(Kbd::new(key.to_uppercase()));
-            let text = RichText::new(name.as_str());
-            let label = ui.add(egui::Label::new(if *bold { text.strong() } else { text }).truncate().sense(Sense::click()));
-            if label.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                chosen = Some(n);
-            }
-        });
-    }
-    chosen
-}
-
-/// The options, centred in `rect`. Returns what a click chose.
-pub fn show_options(ui: &mut Ui, rect: Rect, options: &mut Options, playlists: &[String]) -> Option<Action> {
-    let inner = rect.shrink(8.0);
-    let tile = |key: &str, name: &str| (key.to_string(), name.to_string(), false);
-    match options.stage {
-        Stage::Menu => match tiles_in(ui, inner, &[tile("a", "Add to"), tile("q", "Queue"), tile("n", "New")], false) {
-            Some(0) => options.stage = Stage::Playlists,
-            Some(1) => return Some(Action::Queue),
-            Some(2) => {
-                options.stage = Stage::Name;
-                options.focus = true;
-            }
-            _ => {}
-        },
-        Stage::Playlists => {
-            let rows = (inner.height() / TILE_H).floor().max(1.0) as usize;
-            let cols = ((inner.width() / TILE_W).floor() as usize).max(1);
-            let shown: Vec<_> = playlists.iter().take(9.min(rows * cols)).enumerate().map(|(i, p)| ((i + 1).to_string(), p.clone(), false)).collect();
-            if shown.is_empty() {
-                let (font, color) = (egui::TextStyle::Body.resolve(ui.style()), ui.visuals().weak_text_color());
-                ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "No playlists yet", font, color);
-            } else if let Some(i) = tiles_in(ui, inner, &shown, false) {
-                return Some(Action::AddTo(playlists[i].clone()));
-            }
-        }
-        Stage::Name => {
-            let id = Id::unique("new-playlist");
-            let field = Rect::from_center_size(inner.center(), vec2(inner.width(), TILE_H));
-            let mut child = ui.new_child(UiBuilder::new().max_rect(field));
-            Input::new(&mut options.name).id(id).style(&input_styles::Inline).placeholder("Playlist name").width(field.width()).show(&mut child);
-            if std::mem::take(&mut options.focus) {
-                Input::focus(ui.ctx(), id);
-            }
+    /// The keyboard's asks of a list of `len` items in rows of `cols` for this frame: the highlight after the moves,
+    /// whether Enter was pressed, and where to scroll.
+    pub fn frame(&mut self, len: usize, cols: usize) -> Frame {
+        let reveal = self.step(len, cols);
+        Frame {
+            selected: self.selected,
+            enter: std::mem::take(&mut self.enter),
+            top: std::mem::take(&mut self.top),
+            reveal,
         }
     }
-    None
+
+    /// Enter played the highlighted item: a search closes (and the page stops drawing this frame). Returns whether it did.
+    pub fn close_after_play(&mut self) -> bool {
+        let searching = self.mode == Mode::Search;
+        if searching {
+            self.close_search();
+        }
+        searching
+    }
+}
+
+/// What the keyboard asks of a list this frame (see `Prompt::frame`).
+pub struct Frame {
+    pub selected: usize,
+    pub enter: bool,
+    top: bool,
+    reveal: bool,
+}
+
+impl Frame {
+    /// The list, scrolled where the keyboard asks: to the top after a new search, to the highlight after a move.
+    pub fn scroll<'a>(&self, list: VirtualList<'a>) -> VirtualList<'a> {
+        if self.top {
+            list.scroll_to(0, Some(Align::Min))
+        } else if self.reveal {
+            list.scroll_to(self.selected, None)
+        } else {
+            list
+        }
+    }
 }

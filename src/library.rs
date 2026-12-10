@@ -2,11 +2,15 @@
 
 use crate::covers::Cover;
 use mpd::{Client, Song};
-use nucleo_matcher::{Config, Matcher, Utf32Str, pattern::{CaseMatching, Normalization, Pattern}};
+use nucleo_matcher::{
+    Config, Matcher, Utf32Str,
+    pattern::{CaseMatching, Normalization, Pattern},
+};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+/// An album: one folder of the MPD library, with what the grid shows about it.
 pub struct Album {
     pub dir: String,
     pub name: String,
@@ -27,9 +31,11 @@ pub fn fuzzy<S: AsRef<str>>(items: impl Iterator<Item = S>, query: &str) -> Vec<
     let mut buf = Vec::new();
     let mut scored: Vec<(u32, usize)> = items
         .enumerate()
-        .filter_map(|(i, item)| pattern.score(Utf32Str::new(item.as_ref(), &mut buf), &mut matcher).map(|score| (score, i)))
+        .filter_map(|(i, item)| {
+            pattern.score(Utf32Str::new(item.as_ref(), &mut buf), &mut matcher).map(|score| (score, i))
+        })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
@@ -38,6 +44,7 @@ pub fn search<'a>(albums: &'a [Album], query: &str) -> Vec<&'a Album> {
     fuzzy(albums.iter().map(|a| a.search.as_str()), query).into_iter().map(|i| &albums[i]).collect()
 }
 
+/// The orders the album grid can be sorted in.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Sort {
     Artist,
@@ -48,8 +55,10 @@ pub enum Sort {
 }
 
 impl Sort {
+    /// Every order, in the order the sort list shows them.
     pub const ALL: [Sort; 5] = [Sort::Artist, Sort::Title, Sort::Year, Sort::Added, Sort::Random];
 
+    /// The name shown in the sort list.
     pub fn label(self) -> &'static str {
         match self {
             Sort::Artist => "artist",
@@ -71,6 +80,7 @@ impl Sort {
         }
     }
 
+    /// The order a sort letter picks.
     pub fn from_key(c: char) -> Option<Sort> {
         Sort::ALL.into_iter().find(|s| s.key() == c)
     }
@@ -114,10 +124,12 @@ pub fn at(file: &str) -> Song {
     Song { file: file.to_string(), ..Default::default() }
 }
 
+/// The value of a tag of a song, ignoring the case of the tag name.
 fn tag<'a>(s: &'a Song, key: &str) -> Option<&'a str> {
     s.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
 }
 
+/// Builds an album from its folder, its files and the tags of its first file.
 fn album(dir: String, files: Vec<String>, first: &Song, music_dir: &Path) -> Album {
     let fallback = dir.rsplit('/').next().unwrap_or("").to_string();
     let name = tag(first, "Album").map(str::to_string).unwrap_or(fallback);
@@ -125,9 +137,18 @@ fn album(dir: String, files: Vec<String>, first: &Song, music_dir: &Path) -> Alb
     let year: String = tag(first, "Date").unwrap_or("").chars().take(4).collect();
     let search = format!("{artist} {name} {year}").to_lowercase();
     Album {
-        cover: Cover { file: find_cover(&music_dir.join(&dir)), track: files[0].clone(), stamp: first.last_mod.clone().unwrap_or_default() },
+        cover: Cover {
+            file: find_cover(&music_dir.join(&dir)),
+            track: files[0].clone(),
+            stamp: first.last_mod.clone().unwrap_or_default(),
+        },
         added: first.last_mod.clone().unwrap_or_default(),
-        dir, name, artist, year, files, search,
+        dir,
+        name,
+        artist,
+        year,
+        files,
+        search,
     }
 }
 
