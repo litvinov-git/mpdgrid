@@ -1,383 +1,320 @@
+//! `Player`: the one object QML sees. It holds what the worker threads publish, as properties, and what the UI can
+//! ask for, as slots. Everything visual is in `Main.qml`.
+
 use crate::{
-    backend::{Backend, Cmd},
-    config::{Config, Keys},
-    covers::Covers,
-    pages::{
-        Env, albums, now_playing,
-        options::{self, Options, Step},
-        prompt::Prompt,
-    },
-    playbar,
-    state::{self, State},
-    view::{Focus, Nav, View},
+    backend::{self, Cmd},
+    config::Config,
+    covers::{Cover, Covers},
+    details,
+    library::{self, Album, Sort},
+    state::{self, State, View},
 };
-use egui::{Event, Key};
-use fastframe_ui::{Command, CommandDialog, CommandItem};
+use mpd::Song;
+use qtbridge::{QmlObject, qobject};
+use serde_json::{Value, json};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
+use std::{cell::RefCell, rc::Rc, sync::Arc, sync::mpsc::Sender};
 
-/// The application: the player connection, the two pages, the options pane and everything the keys and the layout
-/// depend on (the focus, the view, the keybinds).
-pub struct App {
-    backend: Backend,
-    covers: Covers,
-    /// Split (both pages) or single (the focused page alone); remembered between runs.
-    view: View,
-    /// The page the keys act on; Tab switches it, and in the single view it is the page shown.
-    focus: Focus,
-    /// Whether the focus is shown and takes the keys. Escape turns it off; a move key, Tab or the pointer entering
-    /// the other pane turns it back on.
-    active: bool,
-    /// The focus on the previous frame, to notice when Now playing gets it.
-    last_focus: Focus,
-    /// Tab presses seen since the last frame.
-    tab: i32,
-    albums: albums::State,
-    np: now_playing::State,
-    /// The options of an item, open: they take the place of Now playing.
-    options: Option<Options>,
-    keys: Keys,
-    /// The keybinds list is open.
-    help: bool,
-    playbar: playbar::State,
-    now_playing_scale: f32,
-    /// What is saved between runs: the view, and the last scale when the config sets none.
-    state: State,
+/// The user interface, built into the binary.
+pub const QML: &[u8] = include_bytes!("Main.qml");
+
+/// The state behind the window.
+#[derive(Default)]
+pub struct Player {
+    // Read by QML. Each has a `*_changed` signal.
+    albums: Value,
+    queue: Value,
+    status: Value,
+    playlists: Vec<String>,
+    error: String,
+    /// Goes up when a thumbnail has been written, so QML asks for it again.
+    covers_ready: i32,
+    /// Constants from the config and the saved state.
+    setup: Value,
+
+    pub library: Arc<Vec<Album>>,
+    pub songs: Vec<Song>,
+    pub covers: Option<Covers>,
+    tx: Option<Sender<Cmd>>,
+    saved: State,
     remember_zoom: bool,
-    zoom: f32,
-    /// Wheel and touchpad scrolling that feels like the platform's.
-    scrolling: fastframe_scroll::Scrolling,
 }
 
-impl App {
-    /// Builds the app from the config and the saved state. `zoom` is the UI scale the window already uses.
-    pub fn new(backend: Backend, cfg: &Config, state: State, zoom: f32) -> Self {
-        Self {
-            backend,
-            covers: Covers::new(cfg.mpd_addr.clone()),
-            view: state.view.unwrap_or(View::Split),
-            focus: Focus::Albums,
-            active: true,
-            last_focus: Focus::Albums,
-            tab: 0,
-            albums: Default::default(),
-            np: Default::default(),
-            options: None,
-            keys: cfg.keys.clone(),
-            help: false,
-            playbar: Default::default(),
-            now_playing_scale: cfg.now_playing_scale,
-            state,
+impl Player {
+    /// Makes the object QML talks to and starts the worker threads that feed it.
+    pub fn start(cfg: Config) -> Rc<RefCell<Self>> {
+        let saved = state::load();
+        // A configured scale wins; otherwise the last one used (and keep remembering it).
+        let zoom = cfg.ui_scale.or(saved.ui_scale).unwrap_or(1.0).clamp(0.5, 4.0);
+        let k = &cfg.keys;
+        let setup = json!({
+            "zoom": zoom,
+            "single": saved.view == Some(View::Single),
+            "npScale": cfg.now_playing_scale,
+            "keys": {
+                "search": k.search, "sort": k.sort, "help": k.help, "view": k.view, "options": k.options,
+                "up": k.up, "down": k.down, "left": k.left, "right": k.right,
+            },
+        });
+        let player = Rc::new(RefCell::new(Player {
+            albums: json!([]),
+            queue: json!([]),
+            status: json!({ "playing": -1, "active": false, "elapsed": 0, "duration": 0 }),
+            setup,
+            saved,
             remember_zoom: cfg.ui_scale.is_none(),
-            zoom,
-            scrolling: Default::default(),
+            ..Default::default()
+        }));
+        Player::attach_qobject(&player);
+        {
+            let mut p = player.borrow_mut();
+            p.covers = Some(Covers::new(cfg.mpd_addr.clone(), Arc::new(p.get_thread_handle())));
+            p.tx = Some(backend::spawn(cfg, p.get_thread_handle()));
+        }
+        player
+    }
+
+    /// New library, from the worker.
+    pub fn set_library(&mut self, albums: Vec<Album>) {
+        self.albums = albums
+            .iter()
+            .map(|a| json!({ "dir": a.dir, "name": a.name, "artist": a.artist, "year": a.year }))
+            .collect();
+        self.library = Arc::new(albums);
+        self.albums_changed();
+        self.set_error(String::new());
+    }
+
+    /// New queue, from the worker.
+    pub fn set_queue(&mut self, songs: Vec<Song>) {
+        self.queue = songs
+            .iter()
+            .map(|s| {
+                json!({
+                    "file": s.file,
+                    "dir": folder(&s.file),
+                    "title": details::title(s),
+                    "artist": s.artist,
+                    "album": tag(s, "Album"),
+                    "length": s.duration.map_or(String::new(), |d| details::fmt_time(d.as_secs_f64())),
+                })
+            })
+            .collect();
+        self.songs = songs;
+        self.queue_changed();
+    }
+
+    /// What the player is doing, from the worker.
+    pub fn set_status(&mut self, status: Value) {
+        if self.status != status {
+            self.status = status;
+            self.status_changed();
         }
     }
 
-    /// The prompt of the page that has the keyboard.
-    fn prompt(&mut self, two_pages: bool) -> &mut Prompt {
-        if self.on_albums(two_pages) { &mut self.albums.prompt } else { &mut self.np.prompt }
+    /// The names of the stored playlists, from the worker.
+    pub fn set_playlists(&mut self, names: Vec<String>) {
+        self.playlists = names;
+        self.playlists_changed();
     }
 
-    /// The albums have the keys (the only page there is without a song).
-    fn on_albums(&self, two_pages: bool) -> bool {
-        !two_pages || self.focus == Focus::Albums
-    }
-
-    /// Hands an event to the page with the focus: its search, sort and options keys.
-    fn page_handle(&mut self, event: &Event, env: &Env, two_pages: bool) {
-        if self.on_albums(two_pages) {
-            self.albums.handle(event, &self.keys);
-        } else {
-            self.np.handle(event, &self.keys, env.queue, env.playing, &self.backend);
+    /// Why there is no connection; empty when there is one.
+    pub fn set_error(&mut self, error: String) {
+        if self.error != error {
+            self.error = error;
+            self.error_changed();
         }
     }
 
-    /// One key event. An open keybinds list takes the keyboard, then open options; the search field takes the
-    /// letters; otherwise the keys move, switch the view, play and pause, or go to the page's search and sort.
-    fn on_event(&mut self, event: &Event, env: &Env, two_pages: bool) {
-        let k = &self.keys;
-        let text = if let Event::Text(t) = event { Some(t.as_str()) } else { None };
-        let pressed = |key: Key| matches!(event, Event::Key { key: pressed, pressed: true, .. } if *pressed == key);
-        if self.help {
-            if text == Some(k.help.as_str()) {
-                self.help = false;
-            }
-            return;
+    /// A thumbnail is on disk (or could not be made).
+    pub fn cover_ready(&mut self) {
+        self.covers_ready += 1;
+        self.covers_changed();
+    }
+
+    fn send(&self, cmd: Cmd) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(cmd);
         }
-        if let Some(options) = &mut self.options {
-            match options.handle(event, &k.options, env.playlists) {
-                Step::Stay => {}
-                Step::Close => self.options = None,
-                Step::Do(action) => {
-                    action.run(&options.target, env.albums, &self.backend);
-                    self.options = None;
-                }
-            }
-            return;
-        }
-        let (prompting, takes_text) = {
-            let p = self.prompt(two_pages);
-            (p.prompting(), p.takes_text())
-        };
-        let k = &self.keys;
-        let arrow = [
-            (Key::ArrowUp, Nav::Up),
-            (Key::ArrowDown, Nav::Down),
-            (Key::ArrowLeft, Nav::Left),
-            (Key::ArrowRight, Nav::Right),
-            (Key::Enter, Nav::Enter),
-        ]
-        .into_iter()
-        .find(|(key, _)| pressed(*key))
-        .map(|(_, nav)| nav);
-        let letter = text.filter(|_| !prompting).and_then(|t| {
-            [(&k.up, Nav::Up), (&k.down, Nav::Down), (&k.left, Nav::Left), (&k.right, Nav::Right)]
-                .into_iter()
-                .find(|(key, _)| key.as_str() == t)
-                .map(|(_, nav)| nav)
-        });
-        if let Some(nav) = arrow.or(letter) {
-            // A move key brings the focus back first; Enter then only does that.
-            if !self.active {
-                self.active = true;
-                if nav == Nav::Enter {
-                    return;
-                }
-            }
-            // The sort list takes letters only.
-            if !(prompting && !takes_text) {
-                self.prompt(two_pages).nav(nav);
-            }
-        } else if !prompting && text == Some(k.view.as_str()) {
-            self.view = self.view.toggled();
-        } else if !prompting && text == Some(k.help.as_str()) {
-            self.help = true;
-        } else if (!prompting || takes_text) && text == Some(k.options.as_str()) {
-            // The highlighted item's options, or the playing one's when nothing is highlighted.
-            self.prompt(two_pages).ask_options();
-        } else if pressed(Key::Space) && !takes_text {
-            self.backend.send(Cmd::Toggle);
-        } else if pressed(Key::Escape) && !prompting {
-            self.active = false;
-        } else {
-            self.page_handle(event, env, two_pages);
-            // Opening the search, the sort list or the options is a use of the focus.
-            if self.prompt(two_pages).prompting() {
-                self.active = true;
+    }
+
+    /// The files an album folder or a song file stands for.
+    fn files(&self, path: &str) -> Vec<String> {
+        self.library.iter().find(|a| a.dir == path).map_or_else(|| vec![path.to_string()], |a| a.files.clone())
+    }
+
+    /// The cover of an album folder or a song file.
+    fn cover_of(&self, path: &str) -> Cover {
+        let dir = folder(path);
+        match self.library.iter().find(|a| a.dir == path).or_else(|| self.library.iter().find(|a| a.dir == dir)) {
+            Some(a) => a.cover.clone(),
+            None => {
+                let stamp = self.songs.iter().find(|s| s.file == path).and_then(|s| s.last_mod.clone());
+                Cover { file: None, track: path.to_string(), stamp: stamp.unwrap_or_default() }
             }
         }
     }
 }
 
-impl eframe::App for App {
-    /// Takes Tab before egui uses it to move the keyboard focus around.
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        raw.events.retain(|e| match e {
-            Event::Key { key: Key::Tab, pressed, modifiers, .. } => {
-                if *pressed && !modifiers.ctrl && !modifiers.alt && !modifiers.command {
-                    self.tab += 1;
-                }
-                false
-            }
-            _ => true,
-        });
-    }
+#[qobject(NoQmlElement, ConvertToCamelCase)]
+impl Player {
+    qproperty!("albums", Member = albums, Notify = albums_changed);
+    qproperty!("queue", Member = queue, Notify = queue_changed);
+    qproperty!("status", Member = status, Notify = status_changed);
+    qproperty!("playlists", Member = playlists, Notify = playlists_changed);
+    qproperty!("error", Member = error, Notify = error_changed);
+    qproperty!("coversReady", Member = covers_ready, Notify = covers_changed);
+    qproperty!("setup", Member = setup, Notify = setup_changed);
 
-    /// One frame: read the player, move the focus, handle the keys, draw the playbar and the pages, then act on what
-    /// the options chose.
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // First thing in the frame, before any scroll area reads the input.
-        self.scrolling.apply(ui.ctx());
-        self.remember_zoom(ui.ctx());
+    #[qsignal]
+    fn albums_changed(&mut self);
+    #[qsignal]
+    fn queue_changed(&mut self);
+    #[qsignal]
+    fn status_changed(&mut self);
+    #[qsignal]
+    fn playlists_changed(&mut self);
+    #[qsignal]
+    fn error_changed(&mut self);
+    #[qsignal]
+    fn covers_changed(&mut self);
+    #[qsignal]
+    fn setup_changed(&mut self);
 
-        let (albums, queue, status, error, playlists) = {
-            let s = self.backend.shared.lock().unwrap();
-            (s.albums.clone(), s.queue.clone(), s.status.clone(), s.error.clone(), s.playlists.clone())
+    /// The albums to show, as indices into `albums`: sorted, or the matches of a search, best first.
+    #[qslot]
+    fn grid(&self, sort: String, reverse: bool, seed: i32, query: String) -> Vec<i32> {
+        let all: Vec<&Album> = if query.trim().is_empty() {
+            let mut all: Vec<&Album> = self.library.iter().collect();
+            let sort = sort.chars().next().and_then(Sort::from_key).unwrap_or(Sort::Artist);
+            sort.apply(&mut all, reverse, seed as u64);
+            all
+        } else {
+            library::search(&self.library, &query)
         };
-        let playing = status.as_ref().and_then(|s| s.song).map(|p| p.pos as usize);
-        let current = playing.and_then(|p| queue.get(p));
-        let two_pages = current.is_some();
-        self.switch_focus(two_pages);
-
-        let env =
-            Env { albums: &albums, queue: &queue, playlists: &playlists, playing, np_scale: self.now_playing_scale };
-        self.input(ui, &env, two_pages);
-        let focus = if two_pages { self.focus } else { Focus::Albums };
-        // Now playing's cursor starts on the playing song when it gets the focus.
-        if focus == Focus::NowPlaying && self.last_focus != Focus::NowPlaying {
-            self.np.focus_playing(playing.unwrap_or(0));
-        }
-        self.last_focus = focus;
-
-        // Panels first, so the page gets what is left. The playbar's top edge is its progress line.
-        if let (Some(song), Some(status)) = (current, &status) {
-            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::ZERO);
-            egui::Panel::bottom("playbar").frame(frame).show_separator_line(false).show(ui, |ui| {
-                if playbar::show(ui, &mut self.playbar, status, song, &self.backend) {
-                    self.focus = self.focus.toggled();
-                }
-            });
-        }
-        if self.state.view != Some(self.view) {
-            self.state.view = Some(self.view);
-            state::save(&self.state);
-        }
-
-        let chosen = self.pages(ui, &env, current, focus, error.as_deref());
-
-        // A click on an option; a page that was asked for options says which item they are for.
-        if let (Some(action), Some(options)) = (chosen, &self.options) {
-            action.run(&options.target, &albums, &self.backend);
-            self.options = None;
-        }
-        if let Some(target) = self.albums.prompt.take_target().or_else(|| self.np.prompt.take_target()) {
-            self.options = Some(Options::new(target));
-            ui.ctx().request_repaint();
-        }
-        self.keybinds(ui.ctx());
-    }
-}
-
-impl App {
-    /// Ctrl +/- changes egui's zoom factor; remember it for the next start unless the config sets one.
-    fn remember_zoom(&mut self, ctx: &egui::Context) {
-        let zoom = ctx.zoom_factor();
-        if (zoom - self.zoom).abs() > 1e-3 {
-            self.zoom = zoom;
-            if self.remember_zoom {
-                self.state.ui_scale = Some(zoom);
-                state::save(&self.state);
-            }
-        }
+        // Both are references into the library, so the address says which album it is.
+        all.iter().filter_map(|a| self.library.iter().position(|b| std::ptr::eq(*a, b)).map(|i| i as i32)).collect()
     }
 
-    /// Without a song there is only the album grid. Tab switches the focus between the two pages.
-    fn switch_focus(&mut self, two_pages: bool) {
-        if !two_pages {
-            self.focus = Focus::Albums;
-        } else if self.tab % 2 == 1 {
-            // With the focus off, Tab brings it back where it was.
-            if self.active {
-                self.focus = self.focus.toggled();
-            }
-            self.active = true;
+    /// The queue positions to show: all of them, or the matches of a search, best first.
+    #[qslot]
+    fn matches(&self, query: String) -> Vec<i32> {
+        if query.trim().is_empty() {
+            return (0..self.songs.len() as i32).collect();
         }
-        self.tab = 0;
-    }
-
-    /// The keys of this frame. The arrow keys, the options key and, while options are open, the typed keys are ours: no
-    /// widget under them (the search field, say) should see them. The keybinds list, when open, uses the keys itself.
-    fn input(&mut self, ui: &egui::Ui, env: &Env, two_pages: bool) {
-        for event in &ui.input(|i| i.events.clone()) {
-            self.on_event(event, env, two_pages);
-        }
-        if !self.help {
-            let (options, swallow) =
-                (self.keys.options.clone(), self.options.as_ref().is_some_and(Options::swallows_keys));
-            let ours = |e: &Event| match e {
-                Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, .. } => true,
-                Event::Text(t) => *t == options || swallow,
-                Event::Key { key, .. } => swallow && *key != Key::Escape,
-                _ => false,
-            };
-            ui.input_mut(|i| i.events.retain(|e| !ours(e)));
-        }
-    }
-
-    /// The page or pages: both side by side, or the one with the focus; the options take Now playing's place, or the
-    /// whole window in the single view. Returns what a click on an option chose.
-    fn pages(
-        &mut self,
-        ui: &mut egui::Ui,
-        env: &Env,
-        current: Option<&mpd::Song>,
-        focus: Focus,
-        error: Option<&str>,
-    ) -> Option<options::Action> {
-        let backend = &self.backend;
-        let active = self.active;
-        let options_pane = |ui: &mut egui::Ui, o: &mut Options, covers: &mut Covers| options::show(ui, o, env, covers);
-        let now_playing = |ui: &mut egui::Ui, st: &mut now_playing::State, covers: &mut Covers, song: &mpd::Song| {
-            now_playing::show(ui, st, active && focus == Focus::NowPlaying, env, song, covers, backend)
+        let haystack = |s: &Song| {
+            let artist = s.artist.as_deref().unwrap_or("");
+            format!("{} {artist} {}", s.title.as_deref().unwrap_or(&s.file), tag(s, "Album")).to_lowercase()
         };
-        let grid = |ui: &mut egui::Ui, st: &mut albums::State, covers: &mut Covers| {
-            if let Some(e) = error {
-                ui.colored_label(ui.visuals().error_fg_color, e);
-            }
-            albums::show(ui, st, active && focus == Focus::Albums, env, covers, backend)
-        };
-        let mut chosen = None;
-        // With the playbar below, the pages run right down to its progress line.
-        let page = |style: &egui::Style| {
-            egui::Frame::central_panel(style)
-                .inner_margin(egui::Margin { bottom: if current.is_some() { 0 } else { 8 }, ..egui::Margin::same(8) })
-        };
-        match (self.view, current) {
-            (View::Split, Some(song)) => {
-                let avail = ui.available_size();
-                let panel = if avail.x > avail.y {
-                    egui::Panel::left("now_playing").exact_size(avail.x / 2.0)
-                } else {
-                    egui::Panel::top("now_playing").exact_size(avail.y / 2.0)
-                };
-                // Same frame (margins) as the grid's central panel, so the cover lines up with the first row of covers.
-                let frame = page(ui.style());
-                panel.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| match &mut self.options {
-                    Some(o) => chosen = options_pane(ui, o, &mut self.covers),
-                    None => now_playing(ui, &mut self.np, &mut self.covers, song),
+        library::fuzzy(self.songs.iter().map(haystack), &query).into_iter().map(|i| i as i32).collect()
+    }
+
+    /// The URL of the thumbnail of an album folder or song file, `size` pixels wide; empty until it is loaded.
+    #[qslot]
+    fn cover(&mut self, path: String, size: i32) -> String {
+        if path.is_empty() {
+            return String::new();
+        }
+        let cover = self.cover_of(&path);
+        let file = self.covers.as_mut().and_then(|c| c.get(&cover, size as u32));
+        file.map_or(String::new(), |f| format!("file://{}", f.display()))
+    }
+
+    /// The heading and the labelled details of an album folder or song file.
+    #[qslot]
+    fn details(&self, path: String) -> Value {
+        details::item(&path, &self.library, &self.songs)
+    }
+
+    #[qslot]
+    fn play_album(&self, dir: String) {
+        self.send(Cmd::PlayAlbum(self.files(&dir)));
+    }
+
+    #[qslot]
+    fn play_pos(&self, position: i32) {
+        self.send(Cmd::PlayPos(position as u32));
+    }
+
+    #[qslot]
+    fn toggle(&self) {
+        self.send(Cmd::Toggle);
+    }
+
+    #[qslot]
+    fn next(&self) {
+        self.send(Cmd::Next);
+    }
+
+    #[qslot]
+    fn previous(&self) {
+        self.send(Cmd::Prev);
+    }
+
+    #[qslot]
+    fn seek(&self, seconds: f64) {
+        self.send(Cmd::Seek(seconds));
+    }
+
+    /// Adds an album or a song to the end of the queue.
+    #[qslot]
+    fn enqueue(&self, path: String) {
+        self.send(Cmd::Queue(self.files(&path)));
+    }
+
+    /// Adds an album or a song to a stored playlist, which is made if it does not exist.
+    #[qslot]
+    fn add_to_playlist(&self, name: String, path: String) {
+        self.send(Cmd::Playlist(name, self.files(&path)));
+    }
+
+    /// Reorders MPD's queue: "n" by disc and track number, "r" at random, "f" flipped. False for another letter.
+    /// The song that is playing keeps playing.
+    #[qslot]
+    fn reorder(&self, letter: String) -> bool {
+        let number = |s: &Song, name: &str| tag(s, name).split('/').next().unwrap_or("").trim().parse().unwrap_or(0u32);
+        let mut songs: Vec<&Song> = self.songs.iter().collect();
+        match letter.as_str() {
+            "n" => songs.sort_by_key(|s| (number(s, "Disc"), number(s, "Track"), s.file.clone())),
+            "r" => {
+                let seed = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos() as u64);
+                songs.sort_by_cached_key(|s| {
+                    let mut h = DefaultHasher::new();
+                    (seed, s.place.map(|p| p.id.0)).hash(&mut h);
+                    h.finish()
                 });
-                egui::CentralPanel::default()
-                    .frame(page(ui.style()))
-                    .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
+                // What plays now stays first; the others follow in the shuffled order.
+                let playing = self.status["playing"].as_u64().and_then(|p| self.songs.get(p as usize));
+                if let Some(i) = playing.and_then(|now| songs.iter().position(|s| s.place == now.place)) {
+                    let now = songs.remove(i);
+                    songs.insert(0, now);
+                }
             }
-            _ if self.options.is_some() => {
-                let o = self.options.as_mut().unwrap();
-                egui::CentralPanel::default()
-                    .frame(page(ui.style()))
-                    .show(ui, |ui| chosen = options_pane(ui, o, &mut self.covers));
-            }
-            (View::Single, Some(song)) if focus == Focus::NowPlaying => {
-                egui::CentralPanel::default()
-                    .frame(page(ui.style()))
-                    .show(ui, |ui| now_playing(ui, &mut self.np, &mut self.covers, song));
-            }
-            _ => {
-                egui::CentralPanel::default()
-                    .frame(page(ui.style()))
-                    .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
-            }
+            "f" => songs.reverse(),
+            _ => return false,
         }
-        chosen
+        self.send(Cmd::Order(songs.iter().filter_map(|s| s.place.map(|p| p.id.0)).collect()));
+        true
     }
 
-    /// The keybinds, as a FastFrame command palette without a search field; Escape or a click outside closes it.
-    fn keybinds(&mut self, ctx: &egui::Context) {
-        use egui::{KeyboardShortcut, Modifiers};
-        let k = &self.keys;
-        let typed = |label: &str, key: &str| match crate::pages::shortcut(key, false) {
-            Some(s) => CommandItem::new(label).shortcut(s),
-            None => CommandItem::new(format!("{label} ({key})")),
-        };
-        let fixed =
-            |label: &str, mods: Modifiers, key: Key| CommandItem::new(label).shortcut(KeyboardShortcut::new(mods, key));
-        let palette = Command::new("keybinds").searchable(false).max_height(460.0).items([
-            typed("Search the albums or the songs", &k.search),
-            typed("Sort the albums or the songs", &k.sort),
-            typed("Options for the highlighted item (or the playing one)", &k.options),
-            typed("Switch the view (split / single)", &k.view),
-            typed("Show this list", &k.help),
-            typed("Up", &k.up),
-            typed("Down", &k.down),
-            typed("Left", &k.left),
-            typed("Right", &k.right),
-            fixed("Play the selected", Modifiers::NONE, Key::Enter),
-            fixed("Play / pause", Modifiers::NONE, Key::Space),
-            fixed("Switch the focus (now playing / albums)", Modifiers::NONE, Key::Tab),
-            fixed("Close, then unfocus", Modifiers::NONE, Key::Escape),
-            fixed("Zoom in", Modifiers::CTRL, Key::Plus),
-            fixed("Zoom out", Modifiers::CTRL, Key::Minus),
-        ]);
-        let mut open = self.help;
-        CommandDialog::new(&mut open).show(ctx, palette);
-        self.help = open;
+    /// Remembers the view and the scale for the next start.
+    #[qslot]
+    fn save(&mut self, single: bool, zoom: f64) {
+        self.saved.view = Some(if single { View::Single } else { View::Split });
+        if self.remember_zoom {
+            self.saved.ui_scale = Some(zoom as f32);
+        }
+        state::save(&self.saved);
     }
+}
+
+/// The folder of a file in the library ("" at its root).
+fn folder(file: &str) -> String {
+    Path::new(file).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The value of a tag of a song, or "".
+fn tag<'a>(s: &'a Song, name: &str) -> &'a str {
+    s.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map_or("", |(_, v)| v.as_str())
 }

@@ -18,8 +18,8 @@ the order stays put until it is picked again). `apply(list, reverse, seed)` sort
 
 ## Searching
 `fuzzy(items, query)` returns the indices of the items that match, best first, using `nucleo-matcher` (smart case; several
-words are separate patterns). `search(albums, query)` applies it to each album's "artist title year". The queue page uses
-`fuzzy` too.
+words are separate patterns). `search(albums, query)` applies it to each album's "artist title year". The queue uses `fuzzy`
+too.
 
 ## Helpers
 `at(file)` wraps a path in a `Song` (the `mpd` crate only accepts a `Song` as a path argument).

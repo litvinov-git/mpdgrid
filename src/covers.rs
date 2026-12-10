@@ -1,14 +1,14 @@
-//! Background cover loading: decode + downscale off the UI thread, cache GPU textures.
-//! Thumbnails are also cached on disk (`~/.cache/mpdgrid/covers`), keyed by track, its mtime and size.
+//! Background cover loading: decode + downscale off the UI thread into thumbnail files that QML shows.
+//! They are cached on disk (`~/.cache/mpdgrid/covers`), keyed by track, its mtime and size.
 //! Source order: image file in the album directory, then art embedded in the track (via MPD `readpicture`), then MPD `albumart`.
 
-use egui::{ColorImage, Context, TextureHandle, TextureOptions};
-use std::collections::{HashMap, HashSet};
+use crate::app::Player;
+use qtbridge::QThreadHandle;
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -30,64 +30,57 @@ type Queue = Arc<(Mutex<Vec<Key>>, Condvar)>;
 /// MPD allows 10 connections by default, so loading is capped well below that.
 const WORKERS: usize = 4;
 
-/// The cover cache the pages draw from: textures in memory, thumbnails on disk, and a pool of loader threads.
+/// The cover cache: which thumbnails are on disk, and a pool of loader threads for the rest.
 pub struct Covers {
     addr: String,
-    disk: Option<PathBuf>,
-    cache: HashMap<Key, Option<TextureHandle>>, // None = failed to load
-    pending: HashSet<Key>,
+    disk: PathBuf,
+    /// `None` while loading, and for good if it failed.
+    cache: HashMap<Key, Option<PathBuf>>,
     queue: Queue,
+    player: Arc<QThreadHandle<Player>>,
     started: bool,
-    tx: Sender<(Key, Option<ColorImage>)>,
-    rx: Receiver<(Key, Option<ColorImage>)>,
 }
 
 impl Covers {
     /// Makes an empty cache; `addr` is MPD's address, for covers that are embedded in the music files.
-    pub fn new(addr: String) -> Self {
-        let (tx, rx) = mpsc::channel();
-        Self {
-            addr,
-            disk: crate::config::dirs().map(|d| d.cache.join("covers")),
-            cache: HashMap::new(),
-            pending: HashSet::new(),
-            queue: Default::default(),
-            started: false,
-            tx,
-            rx,
-        }
+    pub fn new(addr: String, player: Arc<QThreadHandle<Player>>) -> Self {
+        let disk = crate::config::cache_dir().join("covers");
+        Self { addr, disk, cache: HashMap::new(), queue: Default::default(), player, started: false }
     }
 
-    /// Returns the texture if loaded; otherwise queues it for loading and returns None.
-    /// `size` is the max edge in pixels of the stored thumbnail.
-    pub fn get(&mut self, ctx: &Context, cover: &Cover, size: u32) -> Option<TextureHandle> {
-        if !self.started {
-            self.started = true;
-            for _ in 0..WORKERS {
-                let (q, tx, ctx, addr, disk) =
-                    (self.queue.clone(), self.tx.clone(), ctx.clone(), self.addr.clone(), self.disk.clone());
-                std::thread::spawn(move || worker(q, tx, ctx, addr, disk));
-            }
-        }
-        for (key, img) in self.rx.try_iter() {
-            self.pending.remove(&key);
-            let tex = img.map(|i| ctx.load_texture(key.0.track.as_str(), i, TextureOptions::LINEAR));
-            self.cache.insert(key, tex);
-        }
+    /// Returns the thumbnail file if it exists; otherwise queues it for loading and returns None.
+    /// `size` is the max edge in pixels.
+    pub fn get(&mut self, cover: &Cover, size: u32) -> Option<PathBuf> {
         let key = (cover.clone(), size);
-        if let Some(tex) = self.cache.get(&key) {
-            return tex.clone();
+        if let Some(file) = self.cache.get(&key) {
+            return file.clone();
         }
-        if self.pending.insert(key.clone()) {
+        let file = self.disk.join(format!("{:016x}.jpg", cache_key(cover, size)));
+        let found = file.exists().then(|| file.clone());
+        self.cache.insert(key.clone(), found.clone());
+        if found.is_none() {
+            if !self.started {
+                self.started = true;
+                for _ in 0..WORKERS {
+                    let (q, player, addr, disk) =
+                        (self.queue.clone(), self.player.clone(), self.addr.clone(), self.disk.clone());
+                    std::thread::spawn(move || worker(q, player, addr, disk));
+                }
+            }
             self.queue.0.lock().unwrap().push(key);
             self.queue.1.notify_one();
         }
-        None
+        found
+    }
+
+    /// A worker finished a cover.
+    fn done(&mut self, key: Key, file: Option<PathBuf>) {
+        self.cache.insert(key, file);
     }
 }
 
 /// Takes the most recently requested cover first, so what scrolls into view loads first.
-fn worker(queue: Queue, tx: Sender<(Key, Option<ColorImage>)>, ctx: Context, addr: String, disk: Option<PathBuf>) {
+fn worker(queue: Queue, player: Arc<QThreadHandle<Player>>, addr: String, disk: PathBuf) {
     let (jobs, wake) = &*queue;
     loop {
         let key = {
@@ -99,20 +92,18 @@ fn worker(queue: Queue, tx: Sender<(Key, Option<ColorImage>)>, ctx: Context, add
                 jobs = wake.wait(jobs).unwrap();
             }
         };
-        let img = load(&key.0, &addr, key.1, disk.as_deref());
-        if tx.send((key, img)).is_err() {
-            return;
-        }
-        ctx.request_repaint();
+        let file = load(&key.0, &addr, key.1, &disk);
+        player.invoke_mut(move |p| {
+            if let Some(covers) = &mut p.covers {
+                covers.done(key, file);
+            }
+            p.cover_ready();
+        });
     }
 }
 
-/// Loads a thumbnail: from the disk cache, else decoded and downscaled from the source (and cached for next time).
-fn load(cover: &Cover, addr: &str, size: u32, disk: Option<&Path>) -> Option<ColorImage> {
-    let cached = disk.map(|d| d.join(format!("{:016x}.jpg", cache_key(cover, size))));
-    if let Some(img) = cached.as_ref().and_then(|p| image::open(p).ok()) {
-        return Some(to_color(&img));
-    }
+/// Makes a thumbnail from the source and writes it to the disk cache.
+fn load(cover: &Cover, addr: &str, size: u32, disk: &Path) -> Option<PathBuf> {
     let bytes = cover
         .file
         .as_ref()
@@ -120,21 +111,13 @@ fn load(cover: &Cover, addr: &str, size: u32, disk: Option<&Path>) -> Option<Col
         .or_else(|| binary(addr, "readpicture", &cover.track))
         .or_else(|| binary(addr, "albumart", &cover.track))?;
     let thumb = image::load_from_memory(&bytes).ok()?.thumbnail(size, size);
-    if let Some(p) = cached {
-        // Write-then-rename so a crash never leaves a half-written file behind.
-        let tmp = p.with_extension("tmp");
-        let _ = std::fs::create_dir_all(p.parent()?);
-        if thumb.to_rgb8().save_with_format(&tmp, image::ImageFormat::Jpeg).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
-        }
-    }
-    Some(to_color(&thumb))
-}
-
-/// Converts a decoded image to the format egui uploads as a texture.
-fn to_color(img: &image::DynamicImage) -> ColorImage {
-    let rgba = img.to_rgba8();
-    ColorImage::from_rgba_unmultiplied([rgba.width() as _, rgba.height() as _], rgba.as_raw())
+    let file = disk.join(format!("{:016x}.jpg", cache_key(cover, size)));
+    // Write-then-rename so a crash never leaves a half-written file behind.
+    let tmp = file.with_extension("tmp");
+    std::fs::create_dir_all(disk).ok()?;
+    thumb.to_rgb8().save_with_format(&tmp, image::ImageFormat::Jpeg).ok()?;
+    std::fs::rename(&tmp, &file).ok()?;
+    Some(file)
 }
 
 /// Not stable across Rust versions, which only costs a one-time cache miss.

@@ -3,9 +3,19 @@
 use serde::Deserialize;
 use std::path::PathBuf;
 
-/// mpdgrid's config, state and cache folders (`~/.config/mpdgrid`, `~/.local/state/mpdgrid`, `~/.cache/mpdgrid` on Linux).
-pub fn dirs() -> Option<fastframe_dirs::Dirs> {
-    fastframe_dirs::Dirs::platform("", "", "mpdgrid")
+/// `~/.config/mpdgrid`.
+pub fn config_dir() -> PathBuf {
+    dirs::config_dir().unwrap_or_default().join("mpdgrid")
+}
+
+/// `~/.local/state/mpdgrid`.
+pub fn state_dir() -> PathBuf {
+    dirs::state_dir().or_else(dirs::data_local_dir).unwrap_or_default().join("mpdgrid")
+}
+
+/// `~/.cache/mpdgrid`.
+pub fn cache_dir() -> PathBuf {
+    dirs::cache_dir().unwrap_or_default().join("mpdgrid")
 }
 
 /// Single-character keybinds. The arrow keys, Tab, Enter and Escape always work as well.
@@ -132,7 +142,7 @@ impl Config {
             Some(path) if !path.exists() => return Err(format!("{}: no such file", path.display())),
             Some(path) => path,
             None => {
-                let path = dirs().map(|d| d.config).unwrap_or_default().join("config.toml");
+                let path = config_dir().join("config.toml");
                 if !path.exists() {
                     if let Some(dir) = path.parent() {
                         let _ = std::fs::create_dir_all(dir);

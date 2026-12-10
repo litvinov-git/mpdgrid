@@ -1,8 +1,15 @@
 //! Small state the app remembers between runs (`~/.local/state/mpdgrid/state.toml` on Linux).
 
-use crate::view::View;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// Whether Now playing and the albums share the window or take it one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum View {
+    Split,
+    Single,
+}
 
 /// What the app remembers between runs.
 #[derive(Default, Serialize, Deserialize)]
@@ -13,18 +20,18 @@ pub struct State {
 }
 
 /// Where the state is kept.
-fn path() -> Option<PathBuf> {
-    Some(crate::config::dirs()?.state.join("state.toml"))
+fn path() -> PathBuf {
+    crate::config::state_dir().join("state.toml")
 }
 
 /// Reads the saved state (empty if there is none or it is unreadable).
 pub fn load() -> State {
-    path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    std::fs::read_to_string(path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
 }
 
 /// Writes the state; failures are ignored (it is only a convenience).
 pub fn save(state: &State) {
-    let Some(p) = path() else { return };
+    let p = path();
     if let (Some(dir), Ok(text)) = (p.parent(), toml::to_string(state)) {
         let _ = std::fs::create_dir_all(dir);
         let _ = std::fs::write(p, text);
@@ -33,8 +40,7 @@ pub fn save(state: &State) {
 
 #[cfg(test)]
 mod tests {
-    use super::State;
-    use crate::view::View;
+    use super::{State, View};
 
     #[test]
     fn round_trip() {

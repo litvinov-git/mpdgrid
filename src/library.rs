@@ -59,22 +59,11 @@ pub enum Sort {
 }
 
 impl Sort {
-    /// Every order, in the order the sort list shows them.
-    pub const ALL: [Sort; 5] = [Sort::Artist, Sort::Title, Sort::Year, Sort::Added, Sort::Random];
-
-    /// The name shown in the sort list.
-    pub fn label(self) -> &'static str {
-        match self {
-            Sort::Artist => "artist",
-            Sort::Title => "title",
-            Sort::Year => "year",
-            Sort::Added => "new",
-            Sort::Random => "random",
-        }
-    }
+    /// Every order.
+    const ALL: [Sort; 5] = [Sort::Artist, Sort::Title, Sort::Year, Sort::Added, Sort::Random];
 
     /// The letter that picks this order in the sort list.
-    pub fn key(self) -> char {
+    fn key(self) -> char {
         match self {
             Sort::Artist => 'a',
             Sort::Title => 't',

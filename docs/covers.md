@@ -3,16 +3,16 @@
 Album covers, loaded in the background so scrolling never waits for the disk or the network.
 
 ## Pipeline
-`Covers::get(ctx, cover, size)` returns the texture if it is loaded, otherwise queues a job and returns `None` (the page
-draws a placeholder). Four worker threads (`WORKERS`) take jobs **last-in first-out**, so what just scrolled into view loads
+`Covers::get(cover, size)` returns the thumbnail file if it is on disk, otherwise queues a job and returns `None`
+(QML shows the empty square). Four worker threads (`WORKERS`) take jobs **last-in first-out**, so what just scrolled into view loads
 first. A job (`load`):
 1. the thumbnail on disk (`~/.cache/mpdgrid/covers/<hash>.jpg`), else
 2. the source: an image file in the album folder (`library::find_cover`), else the track's embedded art via MPD
    `readpicture`, else MPD `albumart`; decoded and downscaled to `size`, then written to the disk cache
    (write to a temporary name, then rename).
 
-Finished images come back over a channel and `get` turns them into textures on the UI thread; each worker calls
-`ctx.request_repaint()`.
+A finished worker tells `Player` on the Qt thread, which bumps `coversReady` so QML asks again. Qt's `Image` decodes the
+file (asynchronously) and caches it in memory.
 
 ## Details
 - `Cover { file, track, stamp }`: the image file if any, the MPD path of a track of the album, and that track's last-modified

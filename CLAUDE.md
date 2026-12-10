@@ -1,7 +1,8 @@
 # mpdgrid
 
-A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
-TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
+A small, album-focused **MPD frontend** (a client, not a daemon) in Rust with a Qt Quick UI through Qt's own Rust binding,
+**Qt Bridge** (`qtbridge`), TOML config. Built for one person's own use, on Linux/Hyprland. Repo:
+`git@github.com:litvinov-git/mpdgrid.git`. `main` is the egui + FastFrame version; branch `qt` is this rewrite.
 
 Read this file first, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics and playerctl (MPRIS), next playlists, later other backends.
@@ -10,14 +11,14 @@ Read this file first, then `docs/<file>.md` for the file you are touching (one d
 ```sh
 cargo build --release          # binary: target/release/mpdgrid
 cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
-cargo test --release           # 7 unit tests (cli, config, state, view)
+cargo test --release           # 6 unit tests (cli, config, state)
 cargo clippy --release         # keep it at zero warnings
 cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ```
-- Needs Rust 1.98+ (FastFrame). FastFrame is not on crates.io: git dependencies pinned to tag `v0.20.0`
-  (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`).
-- `~/.local/bin/mpdgrid` is a symlink to the release binary and `~/.local/share/applications/mpdgrid.desktop` launches it
-  (both outside the repo). A rebuild is enough; restart the app to see it.
+- Needs Qt 6.10+ (`qtbase`, `qtdeclarative`, with `qmake` on `PATH`) and a C++ compiler. The first build takes about
+  10 minutes (Qt Bridge compiles a lot of C++); later ones seconds.
+- `~/.local/bin/mpdgrid` is a symlink to `target/release/mpdgrid` and `~/.local/share/applications/mpdgrid.desktop` launches
+  it (both outside the repo). A release build on either branch replaces that binary; `CARGO_TARGET_DIR=target/qt` leaves it.
 - Files: config `~/.config/mpdgrid/config.toml` (created on first run, commented), state `~/.local/state/mpdgrid/state.toml`
   (`ui_scale`, `view`), cover cache `~/.cache/mpdgrid/covers/`.
 - CLI: `mpdgrid [CONFIG] [--help|-h] [--version|-V]`; unknown flags are rejected.
@@ -29,13 +30,13 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
   song name, time. Clicking the bar switches the focus.
 - **Options** (`;`): a pane that replaces Now playing, with the cover, the options (on top) and a list of the item's details
   (every tag, length, added, path) for the highlighted album or song (or the playing one when nothing is highlighted): `A` add to a stored playlist (pick 1 to 9), `Q` queue, `N` new playlist.
-- **Keybinds list** (`?`), a FastFrame command palette.
+- **Keybinds list** (`?`), a popup.
 
 ### Layout model: view, focus, active
 - `View` (`v`): `Split` (Now playing left or top, albums the rest) or `Single` (one page). Remembered.
 - `Focus` (Tab): which page the keys act on; in the single view also the page shown.
 - `active`: whether the focus is shown. **Esc** closes what is open, then turns it off; a move key, Tab, `f`, `s` or `;` turns it
-  on. (The focus does not follow the pointer; that was removed on purpose.) With a song absent only the albums exist.
+  on. The focus follows the pointer when it moves (on `main` it does not). With a song absent only the albums exist.
 
 ### Keys
 Configurable (`[keys]` in the config, single characters): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
@@ -46,25 +47,18 @@ Enter/Esc act; letters type.
 
 ## Architecture (`docs/` has the detail)
 ```
-main.rs ── cli, config ── eframe::run_native ── app::App
-App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) ──► playbar + pages ──► options
-backend: worker thread (polls MPD, runs Cmds) ◄── Cmd channel ── UI      covers: loader threads + disk cache
-pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight) and pages/tiles
-pages/options: Options state machine + the pane
+main.rs ── cli, config ── QApp ── app::Player (QObject: properties + slots) ◄── Main.qml
+backend: worker thread (polls MPD, runs Cmds)    covers: loader threads + disk thumbnails
+both publish to Player on the Qt thread through a QThreadHandle
 ```
-- The UI never blocks on the network: `Backend` publishes `Shared` (albums, queue, status, playlists, error) and takes `Cmd`s.
+- The UI never blocks on the network. `Main.qml` is the whole UI; Rust holds data, MPD and anything that is not visual.
 - `library::load` runs once per connection: albums are **folders** (tags of each folder's first file). Not refreshed live.
-- Both pages hold a `Prompt`, so search/sort/move behave the same; a page answers an options request with a `Target`; the app
-  owns the open `Options` (so the pane can replace Now playing).
-- Covers: `covers::Covers::get` returns a texture or queues a LIFO job (4 workers); thumbnails cached on disk.
 
 ## Conventions
 - Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `cargo fmt`.
-- Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
-  Input, Kbd, DescriptionList, Command/CommandDialog, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
-  no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
-- Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
-- Update `docs/<file>.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
+- **Use what Qt already has** (controls, views, layouts, popups, shortcuts) before drawing or writing anything.
+- Stock Fusion controls, dark palette set on the window, system fonts.
+- Update `docs/<file>.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true.
 
 ## Working with the user (important)
 - **Commit and push only when asked**, and **never add Claude as co-author** (no `Co-Authored-By`, no `Claude-Session` trailer),
@@ -79,42 +73,31 @@ pages/options: Options state machine + the pane
   could not verify.
 - They do not want features or text beyond what they asked for; propose, then do.
 
-## Testing the UI on Hyprland
-- Launch: `hyprctl dispatch 'hl.dsp.exec_cmd("/home/vlitvinov/player/target/release/mpdgrid")'` (the config is Lua; the old
-  `hyprctl dispatch exec` syntax and `sendshortcut` do not work on 0.57).
-- Keys: `hyprctl dispatch 'hl.dsp.send_shortcut({ mods = "", key = "semicolon", window = "class:mpdgrid" })'` (`SHIFT` for `?`:
-  `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
-- State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
-- Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
-- Sequence pitfalls: Tab with the focus off only turns it back on (it does not switch pages); two Tabs return to the albums.
+## Testing the UI without touching the desktop
+- Run with `env -u WAYLAND_DISPLAY -u DISPLAY QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1` and `XDG_CONFIG_HOME`,
+  `XDG_STATE_HOME`, `XDG_CACHE_HOME` pointing at a scratch folder.
+- Use a throwaway MPD (own config, db and playlist folders, `null` output, another port), not the user's.
+- To drive it, add a temporary `TestCase { when: false }` with `import QtTest` to `Main.qml`, call it from a `Timer`
+  (`keyClick`, `mouseClick`, `grabImage(win.contentItem.parent).save(...)`), and remove it afterwards.
+- On the real desktop (only if the user is not using it): `hyprctl dispatch 'hl.dsp.exec_cmd("...")'` launches; capture
+  only the app's window with `grim`.
 
 ## Decisions and gotchas learned
-- **Renderer**: eframe with **glow** (`default-features = false`, features `glow wayland x11 default_fonts clipboard accesskit`).
-  eframe's default wgpu/Vulkan path on this machine (Intel + Hyprland) stopped getting frame callbacks after the first frame, so the
-  window stayed blank until the pointer moved. FastFrame's own apps use glow too.
-- **egui layout**: `allocate_ui` inherits the parent's layout direction (wrap in `ui.vertical`) and only keeps the size used (set a
-  min size); `ui.put` moves the cursor, `ui.new_child` does not (use it for overlays); `scope_builder` reserves its rect in the
-  parent. Side/top panels have 8x2 inner margins, central panels 8x8. Negative `add_space` is ignored.
-- **FastFrame**: `VirtualList::grid` has one gap for rows and columns and left-aligns cells; `Slider` track is 24 pt, bar 6 pt;
-  `Command`'s fuzzy matcher is private (we use `nucleo-matcher`); keycap text colour is the theme's muted colour.
+- Qt Bridge is QML only: no Qt Widgets. State reaches QML as `serde_json` values.
+- A QML binding calling a slot depends on nothing by itself; read the property it follows first.
+- A `Dialog` with a title in the scaled window logged an `implicitWidth` binding loop; the keybinds use a `Popup`.
+- Zoom is one scaled `Item` (Qt Quick has no zoom factor).
 - **mpd crate**: `listall` returns only paths; paths must be wrapped in `Song` (`library::at`); no `readpicture` (raw TCP in
   `covers::binary`); `shift` moves by position or id; `pl_push` creates a playlist.
-- **Startup**: poll MPD status *before* waiting for commands; cover thumbnails are cached on disk; `fastframe_text::detect()`
-  costs about 1.5 ms. First window about 110 to 120 ms with a warm cache.
-- NVIDIA user-space libraries get loaded by libglvnd even with the card off (about 70 MB resident, 15 MB private); private memory of
-  the app itself is about 28 to 43 MB.
-  `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` avoids it (not applied by default).
 
 ## Known gaps and ideas
-- `README.md` numbers are stale: it says "~100 ms to a window" (now about 120 ms) and "~1100 lines" (now about 2,600 with tests
-  and comments); its "What next" mentions keybinds and Android.
-- Library is not refreshed while running; albums are folders (multi-disc folders become several albums); only the first 9 stored
-  playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
-- Not verified by hand: mouse clicks on option tiles, the options pane in the single view with no song playing.
-- Planned and wished-for work (MPRIS / media keys, playlists, other backends, an Android build, a desktop icon, whole rows in the
-  grid) is in `ROADMAP.md`.
+- `README.md`'s startup time was measured on the egui version; not measured for Qt.
+- The Qt UI has only been run offscreen: not looked at on Hyprland, and touchpad scrolling is untried.
+- The queue highlight goes to the top when the queue changes.
+- Library is not refreshed while running; albums are folders; only the first 9 stored playlists are reachable in "add to";
+  a playlist name MPD refuses is ignored silently.
+- Planned work (MPRIS / media keys, playlists, other backends, Android) is in `ROADMAP.md` (written against the egui version).
 
 ## History (newest first, see `git log`)
-Options pane, focus/view model, search/sort/options keys, FastFrame components, glow renderer, CLI, README and desktop file. The
-last work (a refactor into `Prompt::frame`/`Env`/`Target::files`, module split `prompt`/`options`/`tiles`, rustfmt, doc comments,
-`docs/`, this file) may be uncommitted: check `git status`.
+Qt rewrite (branch `qt`). Before it, on `main`: options pane, focus/view model, search/sort/options keys, FastFrame
+components, glow renderer.

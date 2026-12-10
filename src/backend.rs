@@ -1,14 +1,10 @@
-//! MPD connection on a worker thread. The UI reads `Shared` and sends `Cmd`s.
+//! MPD connection on a worker thread. It takes `Cmd`s and publishes what it reads to the `Player` on the Qt thread.
 
-use crate::{
-    config::Config,
-    library::{self, Album},
-};
-use mpd::{Client, Song, State, Status};
-use std::sync::{
-    Arc, Mutex,
-    mpsc::{self, Receiver, RecvTimeoutError, Sender},
-};
+use crate::{app::Player, config::Config, library};
+use mpd::{Client, State, Status};
+use qtbridge::QThreadHandle;
+use serde_json::json;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::{thread, time::Duration};
 
 /// A request from the UI to the player. The worker thread carries them out in the order they were sent.
@@ -27,85 +23,43 @@ pub enum Cmd {
     Order(Vec<u32>),
 }
 
-/// What the worker thread publishes for the UI to read every frame.
-#[derive(Default)]
-pub struct Shared {
-    pub albums: Arc<Vec<Album>>,
-    pub queue: Vec<Song>,
-    /// The names of the stored playlists.
-    pub playlists: Vec<String>,
-    pub status: Option<Status>,
-    pub error: Option<String>,
-}
-
-/// The connection to MPD: a worker thread, the state it publishes, and the channel commands go through.
-pub struct Backend {
-    pub shared: Arc<Mutex<Shared>>,
-    tx: Sender<Cmd>,
-}
-
-impl Backend {
-    /// Starts the worker thread. It connects, reconnects after an error, and asks for a repaint whenever the state changes.
-    pub fn spawn(cfg: Config, ctx: egui::Context) -> Self {
-        let shared = Arc::new(Mutex::new(Shared::default()));
-        let (tx, rx) = mpsc::channel();
-        let s = shared.clone();
-        thread::spawn(move || {
-            loop {
-                match session(&cfg, &s, &rx, &ctx) {
-                    Ok(()) => break, // UI is gone
-                    Err(e) => {
-                        s.lock().unwrap().error = Some(format!("{}: {e}", cfg.mpd_addr));
-                        ctx.request_repaint();
-                        thread::sleep(Duration::from_secs(2));
-                    }
-                }
-            }
-        });
-        Self { shared, tx }
-    }
-
-    /// Queues a command for the worker (ignored if the worker is gone).
-    pub fn send(&self, cmd: Cmd) {
-        let _ = self.tx.send(cmd);
-    }
+/// Starts the worker thread. It connects, and reconnects after an error. Returns the channel commands go through.
+pub fn spawn(cfg: Config, player: QThreadHandle<Player>) -> Sender<Cmd> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        // An error is retried; `Ok` means the UI is gone.
+        while let Err(e) = session(&cfg, &player, &rx) {
+            let message = format!("{}: {e}", cfg.mpd_addr);
+            player.invoke_mut(move |p| p.set_error(message));
+            thread::sleep(Duration::from_secs(2));
+        }
+    });
+    tx
 }
 
 /// One connection's life: load the library, then poll the status and the queue and run commands until an error.
-fn session(cfg: &Config, shared: &Mutex<Shared>, rx: &Receiver<Cmd>, ctx: &egui::Context) -> mpd::error::Result<()> {
+fn session(cfg: &Config, player: &QThreadHandle<Player>, rx: &Receiver<Cmd>) -> mpd::error::Result<()> {
     let mut c = Client::connect(cfg.mpd_addr.as_str())?;
     let albums = library::load(&mut c, &cfg.music_dir)?;
-    {
-        let mut s = shared.lock().unwrap();
-        s.albums = Arc::new(albums);
-        s.error = None;
-    }
-    refresh_playlists(&mut c, shared);
+    player.invoke_mut(move |p| p.set_library(albums));
+    refresh_playlists(&mut c, player);
     let mut version = None;
     loop {
         // Poll first so the first status is there right after connecting, not 300 ms later.
         let status = c.status()?;
-        let queue = if version != Some(status.queue_version) {
+        if version != Some(status.queue_version) {
             version = Some(status.queue_version);
-            Some(c.queue()?)
-        } else {
-            None
-        };
-        {
-            let mut s = shared.lock().unwrap();
-            if let Some(q) = queue {
-                s.queue = q;
-            }
-            s.status = Some(status);
+            let queue = c.queue()?;
+            player.invoke_mut(move |p| p.set_queue(queue));
         }
-        ctx.request_repaint();
+        publish(player, &status);
 
         match rx.recv_timeout(Duration::from_millis(300)) {
             Ok(cmd) => {
                 let playlist = matches!(cmd, Cmd::Playlist(..));
                 run(&mut c, cmd)?;
                 if playlist {
-                    refresh_playlists(&mut c, shared);
+                    refresh_playlists(&mut c, player);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -114,12 +68,23 @@ fn session(cfg: &Config, shared: &Mutex<Shared>, rx: &Receiver<Cmd>, ctx: &egui:
     }
 }
 
-/// Reads the names of the stored playlists into the shared state (kept as they are if MPD does not answer).
-fn refresh_playlists(c: &mut Client, shared: &Mutex<Shared>) {
+/// Hands the UI what it needs of the status. Without a current song `playing` is -1.
+fn publish(player: &QThreadHandle<Player>, status: &Status) {
+    let status = json!({
+        "playing": status.song.map_or(-1, |p| p.pos as i64),
+        "active": status.state == State::Play,
+        "elapsed": status.elapsed.map_or(0.0, |d| d.as_secs_f64()),
+        "duration": status.duration.map_or(0.0, |d| d.as_secs_f64()),
+    });
+    player.invoke_mut(move |p| p.set_status(status));
+}
+
+/// Reads the names of the stored playlists (kept as they are if MPD does not answer).
+fn refresh_playlists(c: &mut Client, player: &QThreadHandle<Player>) {
     if let Ok(list) = c.playlists() {
         let mut names: Vec<String> = list.into_iter().map(|p| p.name).collect();
         names.sort_by_key(|n| n.to_lowercase());
-        shared.lock().unwrap().playlists = names;
+        player.invoke_mut(move |p| p.set_playlists(names));
     }
 }
 

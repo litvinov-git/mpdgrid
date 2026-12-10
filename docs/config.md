@@ -15,8 +15,6 @@ arrows, Tab, Enter, Esc, Space and the letters inside the sort list and the opti
 
 ## Behaviour
 - Unknown keys are ignored, so old configs (with the removed `layouts` list) still load.
-- `dirs()` returns the config/state/cache folders from `fastframe-dirs` (`~/.config/mpdgrid`, `~/.local/state/mpdgrid`,
-  `~/.cache/mpdgrid` on Linux). `state.rs` and `covers.rs` use it too.
+- `config_dir`, `state_dir`, `cache_dir`: `~/.config/mpdgrid`, `~/.local/state/mpdgrid`, `~/.cache/mpdgrid` on Linux.
 - An explicit path that does not exist is an error; the default path is created if missing.
-- `dirs` (the crate) is still used for the default music folder and `~` expansion.
 - Tests: the default file parses and is valid; key checks; an old config with `layouts` loads.
