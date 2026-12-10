@@ -11,7 +11,7 @@ Only this egui version is developed; the `qt` and `slint` branches are frozen (`
 ```sh
 cargo build --release          # binary: target/release/mpdgrid
 cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
-cargo test --release           # unit tests (cli, config, keyboard, layout, pages, state, view)
+cargo test --release           # unit tests (cli, config, input, keyboard, layout, pages, state, view)
 cargo clippy --release         # keep it at zero warnings
 cargo fmt                      # rustfmt.toml: 120 columns, compact style
 ```
@@ -97,10 +97,10 @@ pages/options: Options state machine + the pane
 - Launch: `hyprctl dispatch 'hl.dsp.exec_cmd("/home/vlitvinov/player/target/release/mpdgrid")'` (the config is Lua; the old
   `hyprctl dispatch exec` syntax and `sendshortcut` do not work on 0.57).
 - Keys: `hyprctl dispatch 'hl.dsp.send_shortcut({ mods = "", key = "semicolon", window = "class:mpdgrid" })'` (`SHIFT` for `?`:
-  `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Text keys arrive as egui `Text` events, so they match typed characters.
+  `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Binds match the key event; text fields read the typed text.
 - State: `mpc status`, `mpc playlist`, `mpc current -f '%position% %title%'`, `mpc lsplaylists`.
 - Frame-callback stalls: `WAYLAND_DEBUG=1`; frames should be answered within about 20 ms (the Vulkan path was not, see below).
-- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); Shift+J/L (any motion key) pick the page.
+- Sequence pitfalls: Esc only drops the highlight (a page always has the focus); Shift with a motion key picks the page.
 
 ## Decisions and gotchas learned
 - **Renderer**: eframe with **glow** (`default-features = false`, features `glow wayland x11 default_fonts clipboard accesskit`).
@@ -128,4 +128,5 @@ pages/options: Options state machine + the pane
 
 ## History
 See `git log`. In outline: grid and queue, FastFrame components, the focus/view model, the options pane, the `Source`
-backend and MPRIS, one highlight for keys and pointer, then layout polish and `UI.md`.
+backend and MPRIS, one highlight for keys and pointer, layout polish and `UI.md`, then layout-independent keys with
+combos and the `input` module.

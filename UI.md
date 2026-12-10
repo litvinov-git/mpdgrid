@@ -242,7 +242,7 @@ An action done closes the pane.
 ## 12. Keybinds (`?`)
 - A pane in Now playing's place, designed like the options list: rows in the same text size, **the action on the left, its
   key at the right**, as muted text. No title, no cover.
-- Shows the configured letters. `?` or Esc closes; other keys do nothing meanwhile.
+- Shows the configured keys. `?` or Esc closes; meanwhile only the playback keys act (Space, next, previous, seek).
 
 ## 13. Keys
 | Key | Does | Configurable |
@@ -268,7 +268,9 @@ Keys work on **any keyboard layout**: a Latin layout uses its own letters, any o
 in the layout's alphabet.
 
 Space, next, previous and seek work with the options or the keybinds open too, unless a name is being typed or the
-options use that letter (`n` is New in their first step).
+options use that letter (`n` is New in their first step). They also work with the sort list open, except where the key
+is a letter, which the sort list takes. The motion, view, keybinds and options keys do nothing while the sort list is
+open or a search is being typed.
 
 ## 14. Settings that change the interface
 | Config key | Default | Effect |
@@ -278,7 +280,7 @@ options use that letter (`n` is New in their first step).
 | `now_playing_scale` | 1.0 | size of Now playing's text |
 | `ui_scale` | unset | zoom; unset remembers the last Ctrl +/- |
 | `mouse_focus` | true | the pointer focuses and highlights |
-| `[keys]` | section 13 | the single-character keys |
+| `[keys]` | section 13 | the keys and combos |
 
 The config is read at start.
 

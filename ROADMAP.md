@@ -8,12 +8,10 @@ Where mpdgrid is going, nearest first. Boxes are unchecked until the work is don
 ### Fonts and cosmetics
 The look is mostly settled; what is left is making it consistent and fixing small things.
 - [ ] **One type scale.** Text sizes are set by hand in several places (`text_size`/`heading` in `pages/mod.rs`, the song rows at
-  `LIST_TEXT`, the playbar's 1.2x name, the albums' labels, the details list). Pick a small set of roles (FastFrame's `TextRole`
+  `LIST_TEXT`, the key guide's `GUIDE_TEXT`, the playbar's 1.2x name, the albums' labels, the details list). Pick a small set of roles (FastFrame's `TextRole`
   and `TypeScale` exist) and use them everywhere, so a size change is one edit.
 - [ ] **Font rendering check.** The fonts follow the desktop (`fastframe-fonts` + `fastframe-text`); look at sharpness and
   weight on the 1.0, 1.3 and fractional scales, and at the monospace durations (which monospace font egui falls back to).
-- [ ] **Keycap contrast.** The letters use the theme's muted colour, which cannot be set per keycap. Either raise that colour for
-  the whole theme (placeholders and secondary text get brighter too) or draw the keycaps ourselves.
 - [ ] **Playbar buttons.** Prev/play/next are hand-drawn filled shapes because FastFrame has no skip icons; the rest of the app is
   outlined Lucide. Add two skip icons (an `icons!` set) or redraw them to match.
 - [ ] **Slider thumb.** The hover thumb on the progress line overlaps the pages; check it looks right at every zoom, and that
@@ -39,7 +37,7 @@ Stored playlists are only reachable through the options (add to / new) today. Th
 - [ ] Fix the current limits: only 9 playlists are reachable in "add to" (add paging or a search field); a name MPD refuses is
   ignored silently (show the error); a name that already exists appends instead of warning.
 - [ ] **Focus/view for a third page.** The model is two pages (Albums, Now playing); decide whether playlists are a mode of the
-  albums pane (a switch, like the sort) or a third page, and how Tab reaches it.
+  albums pane (a switch, like the sort) or a third page, and how the focus keys reach it.
 - [ ] **Library freshness.** The library is read once per connection. Use MPD's `idle` (database, stored_playlist) to refresh live,
   so new music and new playlists appear without a restart.
 - [ ] Multi-disc albums (one folder per disc) show as several albums; group by album tag, or by the parent folder.
@@ -57,8 +55,7 @@ mpdgrid is a client of MPD only. The aim is to talk to other sources through the
   - *Subsonic-compatible servers* (Navidrome, Airsonic, Gonic) over HTTP: albums, covers and playlists come from the server.
   - *Jellyfin*: similar, a different API.
   - *Local files* (decode and play ourselves, e.g. symphonia + an audio output): turns mpdgrid into a player; the largest step.
-- [ ] Only then: a build for Android was mentioned in the README (egui can run there; the MPD client part would work over the
-  network).
+- [ ] Only then: a build for Android (egui can run there; the MPD client part would work over the network).
 
 ## Ideas, not scheduled
 - The album grid filling the window with whole rows (no half row at the bottom).

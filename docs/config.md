@@ -13,11 +13,12 @@ highlights the item it moves over; false leaves focus to the keys, clicks still 
 ## `Keys`
 A key alone or with modifiers: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `motion` (a list of four:
 up, left, down, right, `i j k l`; `motions()` pairs them with their `Direction`, `focus()` does the same with Shift added), `next`/`previous` (`n`/`p`). Each is parsed into a
-`keyboard::Bind` (`input/keyboard.md`). `check` rejects two equal binds and the keys already in use (`TAKEN`: the fixed keys,
-Ctrl zoom, Ctrl+C/X/V). The arrows (left and right seek), Enter, Esc, Space and the letters inside the sort list and the options are fixed.
+`keyboard::Bind` (`input/keyboard.md`). `check` rejects two equal binds (the Shift + motion ones included)
+and the keys already in use (`TAKEN`: the fixed keys, Ctrl zoom, Ctrl+C/X/V). The arrows (left and right seek), Enter, Esc, Space and the letters inside the sort list and the options are fixed.
 
 ## Behaviour
-- Unknown keys are ignored, so old configs (with the removed `layouts` list) still load.
+- Unknown keys are ignored, so old configs (with the removed `layouts` list, or `up`, `focus_left`, ...) still load; those
+  settings no longer do anything.
 - `dirs()` returns the config/state/cache folders from `fastframe-dirs` (`~/.config/mpdgrid`, `~/.local/state/mpdgrid`,
   `~/.cache/mpdgrid` on Linux). `state.rs` and `covers.rs` use it too.
 - An explicit path that does not exist is an error; the default path is created if missing.

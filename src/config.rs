@@ -13,9 +13,9 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {
-    /// Opens the search field on the album grid.
+    /// Opens the search field of the focused page.
     pub search: Bind,
-    /// Opens the sort list on the album grid.
+    /// Opens the sort list of the focused page.
     pub sort: Bind,
     /// Shows the list of keybinds.
     pub help: Bind,
@@ -163,8 +163,8 @@ now_playing_scale = 1.0
 
 # A key (\"f\", \";\", \"F1\"), alone or with ctrl, alt or shift (\"ctrl+f\"). Fixed: Enter, Escape, Space, the arrows (left and right seek).
 [keys]
-search = \"f\"  # filter the albums
-sort = \"s\"    # choose the order of the albums
+search = \"f\"  # search the focused page
+sort = \"s\"    # sort the focused page
 help = \"?\"    # list the keybinds
 view = \"v\"    # switch between the split view and one page at a time
 options = \";\" # add the highlighted album or song to a playlist or the queue

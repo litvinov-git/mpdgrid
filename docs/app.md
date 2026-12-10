@@ -12,6 +12,8 @@ It implements `eframe::App`. What the keyboard and the pointer do is in
 | `albums`, `np` | The two pages' state (`albums::State`, `now_playing::State`). |
 | `options`, `help` | The pane open in Now playing's place, if any: the options, or the keybinds. |
 | `keys`, `mouse_focus`, `sides`, `now_playing_scale` | From the config. |
+| `spaced`, `wide` | Facts of the last frame that `input.rs` needs: a space was typed; the window is wider than tall. |
+| `backend`, `covers`, `playbar`, `scrolling` | The player connection, the cover loader, the seek drag, scroll tuning. |
 | `state`, `remember_zoom`, `zoom` | What is saved between runs. |
 
 ## One frame (`ui`)
