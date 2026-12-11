@@ -265,7 +265,7 @@ pub fn show(ui: &mut Ui, options: &mut Options, env: &Env, covers: &mut Covers) 
 /// The heading, the options and, under them, the details as a list.
 fn details(ui: &mut Ui, item: &Item, options: &mut Options, env: &Env) -> Option<Action> {
     let size = text_size(ui, env.np_scale);
-    heading(ui, size, &item.title, &item.subtitle);
+    heading(ui, env.np_scale, &item.title, &item.subtitle);
     ui.add_space(size * 0.3);
     let chosen = actions(ui, options, env.playlists);
     ui.add_space(size * 0.3);

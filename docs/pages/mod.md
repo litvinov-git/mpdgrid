@@ -7,7 +7,7 @@ Shared helpers for the pages, and the module list: `albums`, `help`, `now_playin
 - `cover_page(ui, cover, covers, details)`: a cover with something beside it: in a wide pane the cover is on the left and the
   details fill the rest, in a tall one the cover is on top. Now playing and the options pane both use it, so the cover is the
   same size in both. `text_size(ui, np_scale)` is the size of the text under the cover (the body size, as under the albums' covers,
-  times `now_playing_scale`) and `heading(ui, size, title, subtitle)` the centred title and subtitle; both panes use them too.
+  times `now_playing_scale`) and `heading(ui, np_scale, title, subtitle)` the centred title (bigger, growing with the width) and subtitle; both panes use them too.
 - `draw_cover(ui, cover, side, px, sense, covers)`: a square cover, or a placeholder until it has loaded; the grid and
   the cover page both use it. `tall_cover(width, height)`: the size of the cover on top, which `layout.rs` fits the panel to.
 - `paint_text` (one truncated line),

@@ -129,13 +129,14 @@ Cover, then album title and artist, then the **queue** (not a stored playlist).
 So in a small window the cover shrinks to keep about seven songs visible.
 
 ### Heading
-- Album title (strong) and artist (muted), **centred**, one line each, cut with "...".
+- Album title (bigger, strong) and artist (muted), **centred**, one line each, cut with "...".
 - Close to the cover (0.5x text size above), with clearly more air before the songs (1.15x).
 - No lines above or below it.
 
 ### Text size
-**The same as under the albums' covers**: body size for the heading and the songs, whatever the pane's width, times
-`now_playing_scale`.
+**The same as under the albums' covers**: body size for the artist and the songs, whatever the pane's width, times
+`now_playing_scale`. The one exception is the **album title**: 1.2x body, growing with the pane's width (half of the
+full growth, at most up to 1.8x body).
 
 ### Song rows
 - One row per song, full width, height 2x its text size: **number** (muted), **title**, **duration** (muted, monospace,

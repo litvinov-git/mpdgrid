@@ -9,7 +9,8 @@ The guide underlines the last sort used (and Invert, if inverted since); before 
 
 ## Drawing (`show`, `tracks`)
 - The album name and artist as a centred heading (`heading`), then the search field or the sort list (only while open), then the rows.
-- The heading and the rows use `text_size`: the same size as the text under the albums' covers (times `now_playing_scale`).
+- The artist and the rows use `text_size`: the same size as the text under the albums' covers (times `now_playing_scale`).
+  The album title is bigger (`heading`).
 - The rows are a FastFrame `VirtualList` (fixed row height, only the rows in view are drawn). `row` draws one: number, title,
   monospace duration, its own fill for the playing song and the hover fill for the highlight.
 - A search shows the fuzzy matches (title, artist, album), best first, with their queue numbers. Enter plays the highlighted

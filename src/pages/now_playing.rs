@@ -120,7 +120,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
     let queue = env.queue;
     let size = text_size(ui, env.np_scale);
     let album = current.tag("Album").unwrap_or("");
-    heading(ui, size, album, current.artist.as_deref().unwrap_or(""));
+    heading(ui, env.np_scale, album, current.artist.as_deref().unwrap_or(""));
     ui.add_space(size * 1.15);
 
     let playing = env.playing;

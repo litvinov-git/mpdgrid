@@ -73,11 +73,20 @@ pub fn text_size(ui: &Ui, np_scale: f32) -> f32 {
     egui::TextStyle::Body.resolve(ui.style()).size * np_scale
 }
 
+/// The size of the heading's title, the one text bigger than the rest: 1.2x the body size, growing with the width of its
+/// column (half of the full growth, from at most twice the body size).
+fn title_size(ui: &Ui, np_scale: f32) -> f32 {
+    let base = egui::TextStyle::Body.resolve(ui.style()).size;
+    let grown = (ui.available_width() / 30.0).clamp(base, 2.0 * base);
+    (base + grown) / 2.0 * 1.2 * np_scale
+}
+
 /// The heading right under the cover: a title and a muted subtitle, centred.
-pub fn heading(ui: &mut Ui, size: f32, title: &str, subtitle: &str) {
+pub fn heading(ui: &mut Ui, np_scale: f32, title: &str, subtitle: &str) {
+    let (size, big) = (text_size(ui, np_scale), title_size(ui, np_scale));
     ui.add_space(size * 0.5);
     ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(RichText::new(title).size(size).strong()).truncate());
+        ui.add(egui::Label::new(RichText::new(title).size(big).strong()).truncate());
         if !subtitle.is_empty() {
             ui.add(egui::Label::new(RichText::new(subtitle).size(size).weak()).truncate());
         }
