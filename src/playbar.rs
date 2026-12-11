@@ -10,7 +10,7 @@ use egui::{Align, Color32, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, Tex
 use fastframe_ui::Slider;
 
 /// The height of the row of controls.
-const ROW_H: f32 = 36.0;
+const ROW_H: f32 = 28.0;
 
 /// The playbar's own state.
 #[derive(Default)]

@@ -162,7 +162,7 @@ At the bottom of the whole window, in every view, whenever there is a current so
 - Click or drag to seek. The time follows the drag; the seek is sent on release.
 
 ### Buttons
-- Previous, play/pause, next: 36 x 36, plain shapes in text colour. **No box or white fill** around play.
+- Previous, play/pause, next: 28 x 28, plain shapes in text colour. **No box or white fill** around play.
 - Hover: hover background, brighter icon, pointer cursor, tooltip (Previous / Play / Pause / Next).
 - Play icon while paused or stopped, pause icon while playing.
 
