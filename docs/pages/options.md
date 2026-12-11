@@ -17,7 +17,7 @@ The options of an item (add to a stored playlist, queue it, start a new playlist
 ## The pane (`show`)
 Replaces Now playing (or, in the single view, the whole window). It is laid out with the same `cover_page`, `text_size` and
 `heading` as Now playing, so the cover and the title are exactly the same size and place. In the column: the title and
-subtitle, the **actions** and under them the **details** (`widgets::list`, in the songs' text size, `LIST_TEXT`).
+subtitle, the **actions** and under them the **details** (`widgets::list`, in the songs' text size).
 - Album: artist, then the tags of its first song that describe the album (genre, composer, date, audio format, label, ...),
   the number of songs, the total length, when it was added, and the **Path** (its folder).
 - Song: every tag of the file (title and artist are the heading), the length, when it was modified, its place in the queue,

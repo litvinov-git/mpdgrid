@@ -1,8 +1,8 @@
 //! The options of an item (add to a playlist, queue, new playlist) and the pane that shows them: the pane takes the
 //! place of Now playing and shows the cover and the details of the album or song, with the options below.
 
-use super::widgets::{GUIDE_TEXT, capitalized, entry, field, guide, list};
-use super::{Env, cover_page, fmt_time, heading, list_size, text_size};
+use super::widgets::{capitalized, entry, field, guide, list};
+use super::{Env, cover_page, fmt_time, heading, text_size};
 use crate::{
     backend::Backend,
     covers::{Cover, Covers},
@@ -154,7 +154,7 @@ fn actions(ui: &mut Ui, options: &mut Options, playlists: &[String]) -> Option<A
     let entries: Vec<_> = match options.stage {
         Stage::Menu => MENU.map(|(key, name)| entry(key, name, false)).into(),
         Stage::Playlists if playlists.is_empty() => {
-            ui.vertical_centered(|ui| ui.label(egui::RichText::new("No playlists yet").size(GUIDE_TEXT).weak()));
+            ui.vertical_centered(|ui| ui.label(egui::RichText::new("No playlists yet").weak()));
             return None;
         }
         // A playlist's name is shown as it is, not capitalized like the other entries.
@@ -258,7 +258,7 @@ fn item(target: &Target, albums: &[Album], queue: &[Track]) -> Item {
 pub fn show(ui: &mut Ui, options: &mut Options, env: &Env, covers: &mut Covers) -> Option<Action> {
     let item = item(&options.target, env.albums, env.queue);
     let mut chosen = None;
-    cover_page(ui, &item.cover, covers, |ui, _| chosen = details(ui, &item, options, env));
+    cover_page(ui, &item.cover, covers, |ui| chosen = details(ui, &item, options, env));
     chosen
 }
 
@@ -269,6 +269,6 @@ fn details(ui: &mut Ui, item: &Item, options: &mut Options, env: &Env) -> Option
     ui.add_space(size * 0.3);
     let chosen = actions(ui, options, env.playlists);
     ui.add_space(size * 0.3);
-    list(ui, &item.details, list_size(ui, env.np_scale), false);
+    list(ui, &item.details, size, false);
     chosen
 }

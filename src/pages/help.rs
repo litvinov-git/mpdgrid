@@ -1,6 +1,6 @@
 //! The keybinds, as a pane that takes Now playing's place like the options do, laid out the same way.
 
-use super::list_size;
+use super::text_size;
 use super::widgets::list;
 use crate::config::Keys;
 use egui::Ui;
@@ -27,6 +27,6 @@ pub fn show(ui: &mut Ui, k: &Keys, np_scale: f32) {
         ("Ctrl -".into(), "Zoom out"),
     ]
     .map(|(key, what)| (key, what.to_string()));
-    let size = list_size(ui, np_scale);
+    let size = text_size(ui, np_scale);
     list(ui, &rows, size, true);
 }

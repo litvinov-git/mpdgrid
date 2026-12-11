@@ -3,7 +3,7 @@
 
 use super::paint_text;
 use egui::{
-    Align, Color32, FontId, Id, Layout, Rect, Response, RichText, Sense, Stroke, TextFormat, Ui, UiBuilder,
+    Align, Color32, FontId, Id, Layout, Rect, Response, RichText, Sense, Stroke, TextFormat, TextStyle, Ui, UiBuilder,
     text::LayoutJob, vec2,
 };
 use fastframe_ui::{Input, VirtualList, input_styles};
@@ -15,8 +15,6 @@ pub type Entry = (String, String, bool);
 const LINE_H: f32 = 28.0;
 /// The space between a guide's entries, in points.
 const GAP: f32 = 20.0;
-/// The size of a guide's names: that of FastFrame's inputs, so a guide reads like the search field.
-pub const GUIDE_TEXT: f32 = 14.0;
 
 /// A guide's entry, its name capitalized.
 pub fn entry(key: &str, name: &str, current: bool) -> Entry {
@@ -34,13 +32,13 @@ pub fn capitalized(label: &str) -> String {
 
 /// A guide's entry as text, with its key underlined in place: the first letter of the name. A key that is not that
 /// letter (a playlist's digit) is written before the name. The `current` choice is underlined as a whole.
-fn hint(key: &str, name: &str, current: bool, color: Color32) -> LayoutJob {
+fn hint(key: &str, name: &str, current: bool, color: Color32, size: f32) -> LayoutJob {
     let first = name.chars().next().filter(|c| key.eq_ignore_ascii_case(&c.to_string()));
     let (mark, rest) = match first {
         Some(c) => (name[..c.len_utf8()].to_string(), name[c.len_utf8()..].to_string()),
         None => (key.to_string(), format!(" {name}")),
     };
-    let plain = TextFormat { font_id: FontId::proportional(GUIDE_TEXT), color, ..Default::default() };
+    let plain = TextFormat { font_id: FontId::proportional(size), color, ..Default::default() };
     let underlined = TextFormat { underline: Stroke::new(1.0, color), ..plain.clone() };
     let mut job = LayoutJob::default();
     job.append(&mark, 0.0, underlined.clone());
@@ -53,9 +51,10 @@ fn hint(key: &str, name: &str, current: bool, color: Color32) -> LayoutJob {
 pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
     let avail = ui.available_width();
     let (full, dim) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
+    let size = TextStyle::Body.resolve(ui.style()).size;
     let jobs: Vec<_> = entries
         .iter()
-        .map(|(key, name, current)| hint(key, name, *current, if choice && !current { dim } else { full }))
+        .map(|(key, name, current)| hint(key, name, *current, if choice && !current { dim } else { full }, size))
         .collect();
     let widths: Vec<f32> = jobs.iter().map(|job| ui.painter().layout_job(job.clone()).size().x + 2.0).collect();
     // As few lines as the entries fit on, shared evenly. Wrapped lines make a grid, centred as one block, so that the

@@ -4,7 +4,7 @@
 use super::options::Target;
 use super::prompt::{INVERT, Out, Prompt};
 use super::widgets::{Entry, entry, row, rows, soft};
-use super::{Env, WIDE_LIST, cover_page, fmt_time, heading, list_size, text_size};
+use super::{Env, cover_page, fmt_time, heading, text_size};
 use crate::{
     backend::Backend,
     config::Keys,
@@ -112,11 +112,11 @@ pub fn show(
 ) {
     let cover = library::cover_of(env.albums, current);
 
-    cover_page(ui, &cover, covers, |ui, wide| tracks(ui, st, focused, env, current, backend, wide));
+    cover_page(ui, &cover, covers, |ui| tracks(ui, st, focused, env, current, backend));
 }
 
 /// The heading, the search field or sort list when open, and the songs, under the cover.
-fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track, backend: &Backend, wide: bool) {
+fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track, backend: &Backend) {
     let queue = env.queue;
     let size = text_size(ui, env.np_scale);
     let album = current.tag("Album").unwrap_or("");
@@ -149,15 +149,13 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
         || Some(Target::Song(current.file.clone())),
     );
 
-    // The songs are a little smaller than the heading above them, and much bigger when the pane is wide.
-    let song_size = list_size(ui, env.np_scale) * if wide { WIDE_LIST } else { 1.0 };
-    let list = keys.scroll(rows(visible.len(), song_size));
+    let list = keys.scroll(rows(visible.len(), size));
     let cursor = st.prompt.highlighted(focused);
     list.show(ui, |ui, i| {
         let song = visible[i];
         let s = &queue[song];
         let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-        let row = song_row(ui, song_size, song + 1, s.name(), &len, playing == Some(song), cursor == Some(i));
+        let row = song_row(ui, size, song + 1, s.name(), &len, playing == Some(song), cursor == Some(i));
         st.prompt.point(env.pointed, &row, i);
         if row.clicked() {
             backend.send(Cmd::PlayPos(song as u32));

@@ -5,7 +5,7 @@ The pieces that look and behave alike wherever they appear. Use these rather tha
 - `guide(ui, entries, choice) -> Option<usize>`: a key guide on a centred line, with no heading and no keycaps: each
   name has its key underlined, its first letter (a key that is not, a playlist's digit, is written before the name).
   `Entry = (key, name, current)`; the current entry is underlined as a whole, and in a `choice` (the sorts, not the
-  options' actions) the others are dimmed. Names are the size of the search field's text (`GUIDE_TEXT`). When one line
+  options' actions) the others are dimmed. Names are body size, like the search field's text. When one line
   is not enough, the entries are shared evenly between as few lines as they fit on, as a centred grid whose entries
   line up. Returns the clicked entry.
 - `entry(key, name, current)`: an entry with its name capitalized.

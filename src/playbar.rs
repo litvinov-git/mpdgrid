@@ -6,7 +6,7 @@ use crate::{
     pages::{fmt_time, paint_text},
     player::{Cmd, Playback, Status, Track},
 };
-use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
+use egui::{Align, Color32, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
 use fastframe_ui::Slider;
 
 /// The height of the row of controls.
@@ -47,12 +47,13 @@ pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Track, backend:
 
             // The time is measured first: the name gets all the room that is left, however long the time is.
             let time = format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64));
-            let font = TextStyle::Monospace.resolve(ui.style());
-            let time_w = ui.painter().layout_no_wrap(time.clone(), font, Color32::WHITE).size().x;
+            // Both texts are body size, like the rest of the app's.
+            let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
+            let time_w = ui.painter().layout_no_wrap(time.clone(), font.clone(), Color32::WHITE).size().x;
             let name_w = (ui.available_width() - time_w - 2.0 * ui.spacing().item_spacing.x).max(0.0);
             open = name(ui, &song_name(song), name_w);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(egui::RichText::new(time).monospace().weak());
+                ui.label(egui::RichText::new(time).font(font).weak());
             });
         })
     });
@@ -98,7 +99,7 @@ fn progress(ui: &mut Ui, st: &mut State, pos: f32, total: f32, backend: &Backend
 fn name(ui: &mut Ui, text: &str, w: f32) -> bool {
     let resp = ui.allocate_response(vec2(w, ROW_H), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let color = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
-    let size = TextStyle::Body.resolve(ui.style()).size * 1.2;
+    let size = TextStyle::Body.resolve(ui.style()).size;
     paint_text(ui, resp.rect.shrink2(vec2(8.0, 0.0)), text, size, color);
     resp.clicked()
 }

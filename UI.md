@@ -129,18 +129,17 @@ Cover, then album title and artist, then the **queue** (not a stored playlist).
 So in a small window the cover shrinks to keep about seven songs visible.
 
 ### Heading
-- Album title (1.2x text size, strong) and artist (0.85x, muted), **centred**, one line each, cut with "...".
+- Album title (strong) and artist (muted), **centred**, one line each, cut with "...".
 - Close to the cover (0.5x text size above), with clearly more air before the songs (1.15x).
 - No lines above or below it.
 
 ### Text size
-Starts at body size and grows with the pane's width (half of the full growth, at most up to 1.5x body), times
+**The same as under the albums' covers**: body size for the heading and the songs, whatever the pane's width, times
 `now_playing_scale`.
 
 ### Song rows
 - One row per song, full width, height 2x its text size: **number** (muted), **title**, **duration** (muted, monospace,
   right-aligned). Titles are cut with "...".
-- Text is 0.92x the heading's size; **1.25x bigger than that when the cover is on the left** (there is room).
 - Titles are slightly dimmed (80%), not full strength.
 - **Playing song**: its own background and a full-brightness title.
 - **Highlighted row**: the hover background; on the playing song a slightly lighter one, so both states show. No frame.
@@ -167,17 +166,17 @@ At the bottom of the whole window, in every view, whenever there is a current so
 - Play icon while paused or stopped, pause icon while playing.
 
 ### Song name
-- `Title — Artist` (file name without a title tag), 1.2x body, **vertically centred** in the bar, cut with "...".
+- `Title — Artist` (file name without a title tag), body size, **vertically centred** in the bar, cut with "...".
 - Brightens on hover, with a pointer cursor.
 - Its click area is **all the room between the buttons and the time**, not just the letters. A click there **switches the
   focus** (in the single view: switches the page).
 
 ### Time
-`elapsed / total`, monospace, muted, at the right edge. The name gets whatever room the time leaves.
+`elapsed / total`, monospace, body size, muted, at the right edge. The name gets whatever room the time leaves.
 
 ## 8. Search (`f`)
 - A field **above the list of the focused page**; no top bar, no box, no placeholder, with the search icon of the
-  component. It takes the keyboard at once.
+  component, typed in the body size. It takes the keyboard at once.
 - **Fuzzy**; best match first and highlighted. The grid and the queue are **filtered**, not just jumped through.
   - Albums match "artist title year". Songs match "title artist album" and keep their queue numbers.
 - Typing resets the highlight to the best match and **scrolls to the top**.
@@ -192,7 +191,7 @@ At the bottom of the whole window, in every view, whenever there is a current so
 ## 9. Key guide (shared by sort and options)
 - One centred line of names, **no keycaps**: the key is the name's **first letter, underlined**. **No heading.**
 - A key that is not the first letter (a playlist's digit) is written before the name, underlined: `1 Road`.
-- Name size 14 pt, the same as the search field; names are capitalized. 20 pt between entries. Line height 28 pt.
+- Names are body size, the same as the search field and the text under the covers; names are capitalized. 20 pt between entries. Line height 28 pt.
 - In a **choice** (the sorts) the current one is **underlined as a whole**, at full brightness; the others are dimmed (muted)
   with only the first letter underlined. The options' actions are not a choice: none is dimmed.
 - Too narrow for one line: entries are **split evenly** over as few lines as fit, as a centred grid whose entries align in

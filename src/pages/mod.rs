@@ -12,12 +12,6 @@ use crate::{
 };
 use egui::{Align2, Color32, FontId, Rect, Response, RichText, Sense, Ui, text::LayoutJob, vec2};
 
-/// How much bigger the song rows are when Now playing is wide (cover left, songs right): the column is tall and has room.
-pub const WIDE_LIST: f32 = 1.25;
-
-/// The text of the song rows (and of the details list) relative to the heading above them.
-const LIST_TEXT: f32 = 0.92;
-
 /// What the pages work from: the library, the queue, the stored playlists and what is playing.
 pub struct Env<'a> {
     pub albums: &'a [Album],
@@ -73,28 +67,19 @@ pub fn draw_cover(ui: &mut Ui, cover: &Cover, side: f32, px: u32, sense: Sense, 
     response
 }
 
-/// How much of the growth of the text with the width of its column is kept (0 = a fixed size, 1 = full growth).
-const GROWTH: f32 = 0.5;
-
-/// The size of the text under the cover: the body size, growing with the width of the column it is in, times the config's
-/// `now_playing_scale`. Now playing and the options pane use the same, so they match.
+/// The size of all the text under the cover: the body size, as under the albums' covers, times the config's
+/// `now_playing_scale`.
 pub fn text_size(ui: &Ui, np_scale: f32) -> f32 {
-    let base = egui::TextStyle::Body.resolve(ui.style()).size;
-    (base + ((ui.available_width() / 30.0).clamp(base, 2.0 * base) - base) * GROWTH) * np_scale
+    egui::TextStyle::Body.resolve(ui.style()).size * np_scale
 }
 
-/// The size of the rows of a list under the heading: the songs, an item's details, the keybinds.
-pub fn list_size(ui: &Ui, np_scale: f32) -> f32 {
-    text_size(ui, np_scale) * LIST_TEXT
-}
-
-/// The heading right under the cover: a title and a smaller subtitle, centred.
+/// The heading right under the cover: a title and a muted subtitle, centred.
 pub fn heading(ui: &mut Ui, size: f32, title: &str, subtitle: &str) {
     ui.add_space(size * 0.5);
     ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(RichText::new(title).size(size * 1.2).strong()).truncate());
+        ui.add(egui::Label::new(RichText::new(title).size(size).strong()).truncate());
         if !subtitle.is_empty() {
-            ui.add(egui::Label::new(RichText::new(subtitle).size(size * 0.85).weak()).truncate());
+            ui.add(egui::Label::new(RichText::new(subtitle).size(size).weak()).truncate());
         }
     });
 }
@@ -109,20 +94,20 @@ pub fn tall_cover(width: f32, height: f32) -> f32 {
 }
 
 /// A cover with something beside it: in a wide pane the cover is on the left and `details` fill the rest, in a tall one the
-/// cover is on top and `details` are below (`details` is told which: true for the wide pane). Now playing and the options pane share it, so the cover is the same size.
-pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl FnOnce(&mut Ui, bool)) {
+/// cover is on top and `details` are below. Now playing and the options pane share it, so the cover is the same size.
+pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl FnOnce(&mut Ui)) {
     let avail = ui.available_size();
     if avail.x > avail.y {
         let side = avail.y.min(avail.x * 0.5);
         ui.horizontal_top(|ui| {
             draw_cover(ui, cover, side, 1024, Sense::hover(), covers);
             ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| details(ui, true)));
+            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| details(ui)));
         });
     } else {
         let side = tall_cover(avail.x, avail.y);
         ui.vertical_centered(|ui| draw_cover(ui, cover, side, 1024, Sense::hover(), covers));
-        details(ui, false);
+        details(ui);
     }
 }
 
