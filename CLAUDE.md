@@ -3,17 +3,18 @@
 A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
 TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
 
-Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `docs/<file>.md` for the file you are touching (one doc per source file, mirroring `src/`).
+Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `docs/<crate>/<file>.md` for the file you are touching (one doc per source file, mirroring `crates/<crate>/src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
-Only this egui version is developed; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares the three).
+The egui version on `main` is the maintained one; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares them).
+The repo is a Cargo workspace: `crates/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
+media controls) and `crates/egui` (the binary `mpdgrid`). Another toolkit is another crate that uses the core.
 
 ## Build, run, test
 ```sh
-cargo build --release          # binary: target/release/mpdgrid
+just check                     # fmt, clippy -D warnings, tests, rustdoc -D warnings: run it before saying a change is done
+just build                     # release binary: target/release/mpdgrid (cargo, capped and niced like `just check`)
 cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
-cargo test --release           # unit tests (cli, config, input, keyboard, layout, pages, state, view)
-cargo clippy --release         # keep it at zero warnings
-cargo fmt                      # rustfmt.toml: 120 columns, compact style
+cargo fmt --all                # rustfmt.toml: 120 columns, compact style
 ```
 - Needs Rust 1.98+ (FastFrame). FastFrame is not on crates.io: git dependencies pinned to tag `v0.20.0`
   (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`, `-now-playing`).
@@ -45,7 +46,7 @@ cargo fmt                      # rustfmt.toml: 120 columns, compact style
   the albums exist.
 
 ### Keys
-Binds match egui **key events**, not typed text (`input/keyboard.rs`), so they work on any layout; no bind acts in a
+Binds match **key events**, not typed text (egui: `input/keyboard.rs`; the bind itself is `keys.rs` in the core), so they work on any layout; no bind acts in a
 text field. A search takes two Esc: leave the field, then close. Modifiers must match exactly. Configurable (`[keys]` in the config, a key or a combo like `ctrl+f`): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
 `motion [i j k l]` (up, left, down, right; with Shift: focus that way), `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `i` invert; queue `n r i` (number, random, invert;
@@ -54,31 +55,34 @@ Enter/Esc act; letters type.
 
 ## Architecture (`docs/` has the detail)
 ```
-main.rs ── cli, config ── eframe::run_native ── app::App
-App.ui(): snapshot of backend::Shared ──► Env ──► input (on_event) ──► playbar + pages ──► options
-backend: worker thread (polls a Source, runs Cmds, serves mpris::Media) ◄── Cmd channel ── UI
-backend/mpd.rs: the Source for MPD          player.rs: Track, Status, Cmd      covers: loader threads + disk cache
-layout.rs: margins, and the side and size of the Now playing panel
-input.rs: all routing of keyboard and pointer input; input/keyboard.rs: keys and combos, matched on any layout
-pages/albums, pages/now_playing: both use pages/prompt::Prompt (search field, sort list, highlight)
-pages/widgets: the key guide and the two-column list, shared by sort, options and keybinds (pages/help)
-pages/options: Options state machine + the pane
+crates/core    (no toolkit)                              crates/egui    (the app: binary `mpdgrid`)
+  backend: worker thread (polls a Source, runs Cmds,       main.rs ── cli, config ── eframe::run_native ── app::App
+           serves mpris::Media) ◄── Cmd channel ──────────  App.ui(): snapshot of backend::Shared ──► Env ──►
+  backend/mpd.rs: the Source for MPD                          input (on_event) ──► playbar + pages ──► options
+  player.rs: Track, Status, Cmd   library.rs: albums, sort    layout.rs: margins, side and size of the Now playing panel
+  covers.rs: Loader (threads + disk cache)                    covers.rs: textures; input/keyboard.rs: key events vs Bind
+  config.rs, keys.rs (Bind), state.rs, cli.rs, view.rs        pages/albums, pages/now_playing: both use pages/prompt::Prompt
+                                                              pages/widgets: key guide and two-column list (sort, options, help)
+                                                              pages/options: Options state machine + the pane
 ```
 - The UI never blocks on the network: `Backend` publishes `Shared` (albums, queue, status, playlists, error) and takes `Cmd`s.
 - **Only `backend/mpd.rs` knows MPD.** Everything else uses `player.rs`; do not let the `mpd` crate back out.
-- A repaint is asked for only when something changed; keep it that way (an idle player must not redraw).
+- A frame (`wake`) is asked for only when something changed; keep it that way (an idle player must not redraw).
 - The library is loaded once per connection: albums are **folders** (tags of each folder's first file). Not refreshed live.
 - Both pages hold a `Prompt`, so search/sort/move behave the same; a page answers an options request with a `Target`; the app
   owns the open `Options` (so the pane can replace Now playing).
-- Covers: `covers::Covers::get` returns a texture or queues a LIFO job (4 workers); thumbnails cached on disk.
+- Covers: the core's `covers::Loader` queues LIFO jobs (4 workers) and caches thumbnails on disk; the UI crate turns the finished
+  pictures into its own textures (egui: `covers::Covers::get`).
+- Tests: the core is tested without MPD through a fake `Source` (`Backend::with_source`, in `backend/mod.rs` tests). Put new
+  logic that does not need a toolkit in the core.
 
 ## Conventions
-- Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `cargo fmt`.
+- Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `just check` (it includes the format check).
 - Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
   Input, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
 - Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
-- Update `docs/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
+- Update `docs/<crate>/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
 
 ## Working with the user (important)
 - **Commit and push only when asked**, and **never add Claude as co-author** (no `Co-Authored-By`, no `Claude-Session` trailer),

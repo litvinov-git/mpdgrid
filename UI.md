@@ -4,6 +4,9 @@ What mpdgrid's interface **should** be like, element by element. `docs/` says ho
 be true on screen. If the code and this file disagree, one of them is a bug: fix the code, or change this file because a new
 request changed the design.
 
+A rule is cited by its section: a test or a comment says `UI §7` (or `UI §5 grid`), so a rule can be found from the code
+that keeps it, and the code from the rule. A new toolkit's port (`crates/<toolkit>`) is judged against this file.
+
 Sizes are in **points** (screen pixels = points x UI scale). "Body" is the theme's body text size.
 
 ## 1. Principles
