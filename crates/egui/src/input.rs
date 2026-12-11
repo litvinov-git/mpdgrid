@@ -3,33 +3,16 @@
 
 use crate::{
     app::App,
-    config::Keys,
-    layout,
     pages::{Env, options::Keys as _, prompt::Prompt},
     player::Cmd,
-    view::{Direction, Focus, Nav},
+    view::{Focus, Nav},
 };
-use deskkit::input::{self as keyboard, Pressed};
+use deskkit::input::{self as keyboard, Pressed, movement};
 use egui::{Event, Key};
 use mpdgrid_core::options::{Options, Step};
 
-/// The arrow key that points `way`.
-fn arrow(way: Direction) -> Key {
-    match way {
-        Direction::Up => Key::ArrowUp,
-        Direction::Left => Key::ArrowLeft,
-        Direction::Down => Key::ArrowDown,
-        Direction::Right => Key::ArrowRight,
-    }
-}
-
 /// How far the left and right arrows seek, in seconds.
 const SEEK: f64 = 5.0;
-
-/// Drops Tab, which does nothing here, before egui moves the keyboard focus between widgets with it.
-pub(crate) fn drop_unused(raw: &mut egui::RawInput) {
-    raw.events.retain(|e| !matches!(e, Event::Key { key: Key::Tab, .. }));
-}
 
 impl App {
     /// Whether the pointer did something this frame and may take the focus or the highlight (config: `mouse_focus`).
@@ -41,7 +24,7 @@ impl App {
     /// Focuses the page on the `left` (top) or the right (bottom), where the config puts it.
     fn focus_side(&mut self, left: bool, two_pages: bool) {
         if two_pages {
-            let now_playing = layout::now_playing_first(self.wide, self.sides) == left;
+            let now_playing = deskkit::layout::side_first(self.wide, self.sides) == left;
             self.focus = if now_playing { Focus::NowPlaying } else { Focus::Albums };
         }
     }
@@ -203,53 +186,15 @@ impl App {
         if self.prompt(true).takes_text() {
             return;
         }
-        let Some(at) = ui.input(|i| i.pointer.latest_pos()).filter(|_| pointed) else { return };
-        if let Some((_, page)) = pages.into_iter().find(|(rect, _)| rect.contains(at))
+        let mut regions = deskkit::focus::Regions::default();
+        for (rect, page) in pages {
+            regions.add(page, deskkit::focus::area(rect));
+        }
+        if let Some(page) = deskkit::focus::under_pointer(ui, pointed, &regions)
             && page != self.focus
         {
             self.focus = page;
             ui.ctx().request_repaint();
         }
-    }
-}
-
-/// The move a key stands for: up, down or Enter, or one of the configured letters (while no letters are being typed
-/// into a prompt). The left and right arrows move only while typing in the search field; otherwise they seek.
-fn movement(k: &Keys, event: &Event, prompting: bool, typing: bool) -> Option<Nav> {
-    if keyboard::plain(event, Key::Enter) {
-        return Some(Nav::Enter);
-    }
-    let sideways = |way: Direction| matches!(way, Direction::Left | Direction::Right);
-    let arrow =
-        Direction::ALL.into_iter().find(|&way| keyboard::plain(event, arrow(way)) && (typing || !sideways(way)));
-    let letter = || k.motions().into_iter().find(|(_, bind)| !prompting && bind.pressed(event)).map(|(way, _)| way);
-    arrow.or_else(letter).map(Nav::Move)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_move_letters_and_arrows_move() {
-        let press = |key| Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let keys = Keys::default();
-        for (letter, arrow) in
-            [(Key::I, Key::ArrowUp), (Key::K, Key::ArrowDown), (Key::J, Key::ArrowLeft), (Key::L, Key::ArrowRight)]
-        {
-            let moved = movement(&keys, &press(letter), false, false);
-            assert!(moved.is_some() && movement(&keys, &press(arrow), true, true) == moved);
-            // While a prompt takes letters, they do not move.
-            assert!(movement(&keys, &press(letter), true, true).is_none());
-        }
-        // Outside a text field the left and right arrows are for seeking.
-        assert!(movement(&keys, &press(Key::ArrowLeft), false, false).is_none());
-        assert!(movement(&keys, &press(Key::ArrowUp), false, false).is_some());
     }
 }

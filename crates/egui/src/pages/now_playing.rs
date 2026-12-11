@@ -10,7 +10,10 @@ use crate::{
     library,
     player::{Cmd, Track},
 };
-use deskkit::widgets::{Entry, entry, row, rows, soft};
+use deskkit::{
+    items,
+    widgets::{Entry, entry, numbered_row},
+};
 use egui::{Event, Ui};
 use mpdgrid_core::options::Target;
 
@@ -108,54 +111,21 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
     let visible =
         st.prompt.matches(queue.iter().map(Track::haystack)).unwrap_or_else(|| (0..queue.len()).collect::<Vec<_>>());
 
-    // The arrows move the highlight, Enter plays the highlighted song (and closes the search).
-    let keys = st.prompt.frame(visible.len(), 1);
-    let selected = keys.selected;
-    if keys.enter
-        && let Some(&song) = visible.get(selected)
-    {
+    // Enter or a click on a song plays it (and closes the search).
+    let picked = items::list(ui, &mut st.prompt, focused, env.pointed, visible.len(), size, |ui, i, lit| {
+        let song = visible[i];
+        let s = &queue[song];
+        let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
+        numbered_row(ui, size, song + 1, s.name(), &len, playing == Some(song), lit)
+    });
+    if let Some(&song) = picked.and_then(|i| visible.get(i)) {
         backend.send(Cmd::PlayPos(song as u32));
-        if st.prompt.close_after_play() {
-            return;
-        }
+        st.prompt.close_after_play();
     }
+    let selected = st.prompt.selected;
     st.prompt.answer_options(
         focused,
         || visible.get(selected).map(|&i| Target::Song(queue[i].file.clone())),
         || Some(Target::Song(current.file.clone())),
     );
-
-    let list = keys.scroll(rows(ui, visible.len(), size));
-    let cursor = st.prompt.highlighted(focused);
-    list.show(ui, |ui, i| {
-        let song = visible[i];
-        let s = &queue[song];
-        let len = s.duration.map_or(String::new(), |d| fmt_time(d.as_secs_f64()));
-        let row = song_row(ui, size, song + 1, s.name(), &len, playing == Some(song), cursor == Some(i));
-        st.prompt.point(env.pointed, &row, i);
-        if row.clicked() {
-            backend.send(Cmd::PlayPos(song as u32));
-            st.prompt.close_after_play();
-        }
-    });
-}
-
-/// A clickable row of the queue: number, title, duration at the right. The playing song has its own background and a
-/// brighter title; the highlighted row has the hover background (a lighter one on the playing song, to still show).
-fn song_row(ui: &mut Ui, size: f32, n: usize, title: &str, len: &str, playing: bool, lit: bool) -> egui::Response {
-    let v = ui.visuals();
-    let (active, hovered) = (v.widgets.active.bg_fill, v.widgets.hovered.bg_fill);
-    let fill = match (playing, lit) {
-        (true, true) => Some(active.lerp_to_gamma(egui::Color32::WHITE, 0.08)),
-        (true, false) => Some(active),
-        (false, true) => Some(hovered),
-        (false, false) => None,
-    };
-    let color = if playing { v.text_color() } else { soft(ui) };
-    // Room for the duration: wider for a song of an hour or more.
-    let trail_w = size * 0.64 * len.len().max(5) as f32;
-    let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), trail_w, fill);
-    let (font, weak) = (egui::FontId::monospace(size), ui.visuals().weak_text_color());
-    ui.painter().text(trail.right_center(), egui::Align2::RIGHT_CENTER, len, font, weak);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

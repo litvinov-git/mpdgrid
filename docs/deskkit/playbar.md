@@ -1,9 +1,10 @@
-# `crates/egui/src/playbar.rs`
+# `crates/deskkit/src/playbar.rs`
 
-The bar at the bottom: a progress line, three buttons, the song name and the time.
+The bar at the bottom: a progress line, three buttons, the song name and the time. It only draws: `Data { playing, elapsed,
+total, name }` in, `Out { seek, prev, toggle, next, name }` out (what was clicked); the app sends the commands.
 
-- `show(ui, state, status, song, backend) -> bool`; the result is true when the song name was clicked (the app then toggles
-  the focus).
+- `show(ui, state, &Data) -> Out`. mpdgrid's `crates/egui/src/playbar.rs` feeds it the player's status and turns the `Out`
+  into `Cmd`s; a click on the name toggles the focus.
 - The **progress line** is FastFrame's `Slider` (thumb only on hover). The slider is taller than its bar, so it is placed in a
   child ui that starts above the playbar's top edge, on a foreground layer, and only the bar's height is reserved: the bar
   sits exactly on the edge and the buttons start right under it, with the hover thumb drawn over both sides. The child is

@@ -2,8 +2,6 @@ use crate::{
     backend::{self, Backend},
     config::{Config, Keys},
     covers::Covers,
-    input,
-    layout::{self, Sides},
     library::Album,
     pages::{Env, albums, help, now_playing, options},
     playbar,
@@ -11,6 +9,7 @@ use crate::{
     state::{self, State},
     view::{Focus, View},
 };
+use deskkit::layout::{self, Sides};
 
 /// The application: the player connection, the two pages, the options pane and everything the keys and the layout
 /// depend on (the focus, the view, the keybinds).
@@ -83,7 +82,7 @@ impl App {
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        input::drop_unused(raw);
+        deskkit::input::drop_tab(raw);
     }
 
     /// One frame: read the player, move the focus, handle the keys, draw the playbar and the pages, then act on what
@@ -202,7 +201,7 @@ impl App {
         match (self.view, current) {
             // Both pages: Now playing (or the pane in its place) in a panel, the albums in the rest.
             (View::Split, Some(song)) => {
-                let (panel, frame) = layout::now_playing(ui.style(), ui.available_size(), self.sides, help);
+                let (panel, frame) = layout::side_panel(ui.style(), ui.available_size(), self.sides, help);
                 let pane_side = panel.frame(frame).show(ui, |ui| {
                     if pane_open {
                         chosen = pane(ui, &mut self.options, &mut self.covers);

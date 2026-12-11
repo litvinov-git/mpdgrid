@@ -8,6 +8,9 @@ position on the US layout otherwise: Dvorak and AZERTY keep their letters, Russi
   modifiers; for a symbol or digit written without Shift, Shift is ignored (some layouts need it). `?` also matches Shift
   and the `/` position, because the Russian layout types a comma there. The key name is turned into an egui `Key` by
   `egui_key`.
+- `movement(keys, event, prompting, typing) -> Option<Nav>`: Enter, the arrows, or the keymap's motion letters (not while a
+  prompt takes letters). Left and right arrows move only while typing in a search; otherwise the app may use them (seek).
+  `arrow(way)`: the arrow key of a direction. `drop_tab(raw)`: drops Tab from `raw_input_hook`.
 - `plain(event, key)`: a fixed key (arrows, Enter, Esc) with no modifier.
 - `typed(event)`: the Latin letter or digit pressed, for the sort list and the options.
 - Space plays or pauses only if the press also **typed** a space (`input.rs`): a layout switch types nothing. That covers

@@ -1,7 +1,6 @@
 //! Album grid: click an album to play it. Search, sort and the options of an album open in place.
 
 use super::Env;
-use super::draw_cover;
 use super::prompt::{INVERT, Out, Prompt};
 use crate::{
     backend::Backend,
@@ -10,19 +9,10 @@ use crate::{
     library::{self, Album, Sort},
     player::Cmd,
 };
-use deskkit::widgets::entry;
-use egui::{Event, RichText, Sense, Ui, vec2};
-use fastframe_ui::VirtualList;
+use deskkit::{grid, items, widgets::entry};
+use egui::{Event, Ui};
 use mpdgrid_core::options::Target;
 use std::path::Path;
-
-/// Smallest cover edge; covers grow from here so the columns fill the whole width.
-const MIN_COVER: f32 = 180.0;
-/// Height under the cover: album name + artist line (~41) plus the empty space before the next row.
-const TEXT_H: f32 = 48.0;
-
-/// Width left unused when sizing the covers (see `show`).
-pub const SPARE: f32 = 2.0;
 
 /// The album grid's state: the prompts and the highlight (in `prompt`), and the sort order.
 pub struct State {
@@ -89,60 +79,28 @@ pub fn show(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, covers: &mut 
         }
     };
 
-    // Covers grow from MIN_COVER so the columns fill the width; the grid then lays out only the rows in view.
-    let gap = ui.spacing().item_spacing.x;
-    let cols = ((ui.available_width() + gap) / (MIN_COVER + gap)).floor().max(1.0);
-    // The list measures its width again inside its scroll area, where it can come out a hair narrower: with an exact fit
-    // it would then drop a whole column, so leave a little spare.
-    let side = ((ui.available_width() - SPARE - gap * (cols - 1.0)) / cols).floor().max(1.0);
-    // The grid spaces rows by `gap` too; shorten the cell so rows keep the pitch the text height was tuned for.
-    let cell_h = side + TEXT_H + ui.spacing().item_spacing.y - gap;
-
-    // The arrows move the highlight, Enter plays the highlighted album (and closes the search).
-    let keys = st.prompt.frame(list.len(), cols as usize);
-    let selected = keys.selected;
-    if keys.enter
-        && let Some(album) = list.get(selected)
-    {
+    // The tiles grow from a minimum so the columns fill the width; Enter or a click on one plays that album (and closes
+    // the search).
+    let picked =
+        items::grid(ui, &mut st.prompt, focused, env.pointed, list.len(), &grid::Opts::default(), |ui, i, fit, lit| {
+            cell(ui, fit, list[i], lit, covers)
+        });
+    if let Some(album) = picked.and_then(|i| list.get(i)) {
         backend.send(Cmd::PlayAlbum(album.files.clone()));
         st.played = true;
-        if st.prompt.close_after_play() {
-            return;
-        }
+        st.prompt.close_after_play();
     }
+    let selected = st.prompt.selected;
     st.prompt.answer_options(
         focused,
         || list.get(selected).map(|a| Target::Album(a.dir.clone())),
         || playing.map(Target::Album),
     );
-
-    let grid = keys.scroll(VirtualList::grid(list.len(), vec2(side, cell_h), gap).scrollable(|s| s.auto_shrink(false)));
-    let highlighted = st.prompt.highlighted(focused);
-    grid.show(ui, |ui, i| {
-        let cover = cell(ui, list[i], side, highlighted == Some(i), covers);
-        st.prompt.point(env.pointed, &cover, i);
-        if cover.clicked() {
-            backend.send(Cmd::PlayAlbum(list[i].files.clone()));
-            st.played = true;
-            st.prompt.close_after_play();
-        }
-    });
 }
 
 /// A cover with the album name and the artist under it, filling the cell the grid gives it.
-fn cell(ui: &mut Ui, a: &Album, side: f32, highlighted: bool, covers: &mut Covers) -> egui::Response {
-    let resp = draw_cover(ui, &a.cover, side, thumb_px(ui, side), Sense::click(), covers);
-    if highlighted {
-        ui.painter().rect_stroke(resp.rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
-    }
-    ui.add_space(6.0); // air between the cover and the album name
-    ui.add(egui::Label::new(RichText::new(&a.name).strong()).truncate());
+fn cell(ui: &mut Ui, fit: &grid::Fit, a: &Album, highlighted: bool, covers: &mut Covers) -> egui::Response {
     let sub = if a.year.is_empty() { a.artist.clone() } else { format!("{} · {}", a.artist, a.year) };
-    ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// Thumbnail resolution for an on-screen edge, in 128 px steps so resizing reuses cached files.
-fn thumb_px(ui: &Ui, side: f32) -> u32 {
-    ((side * ui.pixels_per_point() / 128.0).ceil() as u32).clamp(2, 8) * 128
+    let texture = covers.get(ui.ctx(), &a.cover, grid::thumb_px(ui, fit.side));
+    grid::cell(ui, fit, highlighted, texture.as_ref().into(), &a.name, &sub)
 }

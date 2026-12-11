@@ -2,7 +2,10 @@
 //! the layout's character when it knows it and by the key's position (US layout) otherwise, so `f` is still found on a
 //! Russian layout. Modifiers are matched too: a press with Ctrl, Alt or Shift that no bind asks for is left alone.
 
-use deskkit_core::keys::Bind;
+use deskkit_core::{
+    keys::{Bind, Keymap},
+    nav::{Direction, Nav},
+};
 use egui::{Event, Key, Modifiers};
 
 /// Matching a configured key against egui's key events.
@@ -42,6 +45,36 @@ fn press(event: &Event) -> Option<(Key, Option<Key>, Modifiers)> {
         Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some((*key, *physical_key, *modifiers)),
         _ => None,
     }
+}
+
+/// Drops Tab, which does nothing in these apps, before egui moves the keyboard focus between widgets with it. Call it
+/// from `eframe::App::raw_input_hook`.
+pub fn drop_tab(raw: &mut egui::RawInput) {
+    raw.events.retain(|e| !matches!(e, Event::Key { key: Key::Tab, .. }));
+}
+
+/// The arrow key that points `way`.
+pub fn arrow(way: Direction) -> Key {
+    match way {
+        Direction::Up => Key::ArrowUp,
+        Direction::Left => Key::ArrowLeft,
+        Direction::Down => Key::ArrowDown,
+        Direction::Right => Key::ArrowRight,
+    }
+}
+
+/// The move a key stands for: up, down or Enter, or one of the keymap's motion letters (while no letters are being typed
+/// into a prompt). The left and right arrows move only while typing in the search field; otherwise an app may use them
+/// (to seek, say).
+pub fn movement(keys: &Keymap, event: &Event, prompting: bool, typing: bool) -> Option<Nav> {
+    if plain(event, Key::Enter) {
+        return Some(Nav::Enter);
+    }
+    let sideways = |way: Direction| matches!(way, Direction::Left | Direction::Right);
+    let by_arrow = Direction::ALL.into_iter().find(|&way| plain(event, arrow(way)) && (typing || !sideways(way)));
+    let by_letter =
+        || keys.motions().into_iter().find(|(_, bind)| !prompting && bind.pressed(event)).map(|(way, _)| way);
+    by_arrow.or_else(by_letter).map(Nav::Move)
 }
 
 /// Whether `event` presses the fixed key `key` with no modifier at all.
@@ -111,5 +144,22 @@ mod tests {
         assert_eq!(typed(&pressed(Key::A, Key::A, Modifiers::COMMAND)), None);
         assert_eq!(typed(&pressed(Key::Num3, Key::Num3, Modifiers::SHIFT)), Some('3'));
         assert_eq!(typed(&pressed(Key::Semicolon, Key::Semicolon, Modifiers::NONE)), None);
+    }
+
+    #[test]
+    fn the_move_letters_and_arrows_move() {
+        let keys = Keymap::default();
+        let press = |key| pressed(key, key, Modifiers::NONE);
+        for (letter, arrow) in
+            [(Key::I, Key::ArrowUp), (Key::K, Key::ArrowDown), (Key::J, Key::ArrowLeft), (Key::L, Key::ArrowRight)]
+        {
+            let moved = movement(&keys, &press(letter), false, false);
+            assert!(moved.is_some() && movement(&keys, &press(arrow), true, true) == moved);
+            // While a prompt takes letters, they do not move.
+            assert!(movement(&keys, &press(letter), true, true).is_none());
+        }
+        // Outside a text field the left and right arrows are for the app.
+        assert!(movement(&keys, &press(Key::ArrowLeft), false, false).is_none());
+        assert!(movement(&keys, &press(Key::ArrowUp), false, false).is_some());
     }
 }

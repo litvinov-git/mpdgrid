@@ -9,8 +9,8 @@ use crate::{
     library::Album,
     player::Track,
 };
-pub use deskkit::widgets::paint_text;
-use egui::{Response, RichText, Sense, Ui, vec2};
+pub use deskkit::page::{heading, text_size};
+use egui::{Response, Sense, Ui};
 
 /// What the pages work from: the library, the queue, the stored playlists and what is playing.
 pub struct Env<'a> {
@@ -39,67 +39,18 @@ pub use crate::player::fmt_time;
 /// A square cover `side` points wide from a thumbnail of `px` pixels, keeping its aspect ratio; an empty placeholder
 /// until it has loaded.
 pub fn draw_cover(ui: &mut Ui, cover: &Cover, side: f32, px: u32, sense: Sense, covers: &mut Covers) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(side, side), sense);
-    match covers.get(ui.ctx(), cover, px) {
-        Some(tex) => {
-            ui.put(rect, egui::Image::new(&tex).fit_to_exact_size(rect.size()));
-        }
-        None => {
-            ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
-        }
-    }
-    response
+    let texture = covers.get(ui.ctx(), cover, px);
+    deskkit::page::cover(ui, texture.as_ref(), side, sense)
 }
 
-/// The size of all the text under the cover: the body size, as under the albums' covers, times the config's
-/// `now_playing_scale`.
-pub fn text_size(ui: &Ui, np_scale: f32) -> f32 {
-    egui::TextStyle::Body.resolve(ui.style()).size * np_scale
-}
-
-/// The size of the heading's title, the one text bigger than the rest: `Metrics::title` times the body size, growing with the width of its
-/// column (half of the full growth, from at most twice the body size).
-fn title_size(ui: &Ui, np_scale: f32) -> f32 {
-    let base = egui::TextStyle::Body.resolve(ui.style()).size;
-    let grown = (ui.available_width() / 30.0).clamp(base, 2.0 * base);
-    (base + grown) / 2.0 * deskkit::theme::metrics(ui.ctx()).title * np_scale
-}
-
-/// The heading right under the cover: a title and a muted subtitle, centred.
-pub fn heading(ui: &mut Ui, np_scale: f32, title: &str, subtitle: &str) {
-    let (size, big) = (text_size(ui, np_scale), title_size(ui, np_scale));
-    ui.add_space(size * 0.5);
-    ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(RichText::new(title).size(big).strong()).truncate());
-        if !subtitle.is_empty() {
-            ui.add(egui::Label::new(RichText::new(subtitle).size(size).weak()).truncate());
-        }
-    });
-}
-
-/// The height a tall pane keeps free under the cover (the heading and about seven songs) by shrinking the cover.
-const BELOW_COVER: f32 = 240.0;
-
-/// The side of the cover on top of a tall pane `width` by `height`: a bit over half of the height, less when that would
-/// crowd out the songs, never under 30%.
-pub fn tall_cover(width: f32, height: f32) -> f32 {
-    width.min(height * 0.55).min((height - BELOW_COVER).max(height * 0.3))
-}
-
-/// A cover with something beside it: in a wide pane the cover is on the left and `details` fill the rest, in a tall one the
-/// cover is on top and `details` are below. Now playing and the options pane share it, so the cover is the same size.
+/// A cover with something beside it (`deskkit::page::cover_page`). Now playing and the options pane share it, so the
+/// cover is the same size.
 pub fn cover_page(ui: &mut Ui, cover: &Cover, covers: &mut Covers, details: impl FnOnce(&mut Ui)) {
-    let avail = ui.available_size();
-    if avail.x > avail.y {
-        let side = avail.y.min(avail.x * 0.5);
-        ui.horizontal_top(|ui| {
+    deskkit::page::cover_page(
+        ui,
+        |ui, side| {
             draw_cover(ui, cover, side, 1024, Sense::hover(), covers);
-            ui.add_space(6.0);
-            ui.allocate_ui(vec2(ui.available_width(), avail.y), |ui| ui.vertical(|ui| details(ui)));
-        });
-    } else {
-        let side = tall_cover(avail.x, avail.y);
-        ui.vertical_centered(|ui| draw_cover(ui, cover, side, 1024, Sense::hover(), covers));
-        details(ui);
-    }
+        },
+        details,
+    );
 }

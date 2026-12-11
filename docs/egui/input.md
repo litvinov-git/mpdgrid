@@ -4,7 +4,7 @@ What the keyboard and the pointer do. The methods are `impl App` blocks, working
 `deskkit::input` (`docs/deskkit/input.md`) says which key was pressed; this says what it means given what is open and
 focused.
 
-- `drop_unused(raw)`: removes Tab before egui turns it into keyboard-focus navigation between widgets.
+- Tab is dropped by `deskkit::input::drop_tab` before egui turns it into keyboard-focus navigation between widgets; `movement` and `arrow` are `deskkit::input`'s too.
 - `input(ui, env, two_pages)`: notes whether a space was typed (`spaced`) and gives every event to `on_event`; then the
   events that are ours are removed from egui's input (plain arrows, except while naming a playlist; every key but Esc
   while the keybinds or the options are open without a text field) so widgets behind do not react.

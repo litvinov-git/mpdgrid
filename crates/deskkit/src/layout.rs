@@ -1,6 +1,7 @@
-//! Where the pages go: the margins around them and the size and side of the Now playing panel in the split view.
+//! Where the pages go: the margins around them and the size and side of the side panel (Now playing, in the player) in
+//! the split view.
 
-use crate::pages::{albums, tall_cover};
+use crate::{grid::SPARE, page::tall_cover};
 use egui::{Frame, Margin, Panel, Style, Vec2};
 
 /// The space around the pages and between the two of them, in points.
@@ -9,7 +10,7 @@ const MARGIN: i8 = 15;
 /// The narrowest a side panel gets when it is fitted to its cover: room for the song titles.
 const MIN_SIDE_PANEL: f32 = 300.0;
 
-/// Which sides Now playing takes in the split view (config).
+/// Which sides the side panel takes in the split view (config).
 #[derive(Clone, Copy, Default)]
 pub struct Sides {
     /// On the right of a wide window, not the left.
@@ -18,8 +19,8 @@ pub struct Sides {
     pub bottom: bool,
 }
 
-/// Whether Now playing is the left page of a wide window (the top one of a tall one).
-pub fn now_playing_first(wide: bool, sides: Sides) -> bool {
+/// Whether the side panel is the left page of a wide window (the top one of a tall one).
+pub fn side_first(wide: bool, sides: Sides) -> bool {
     !if wide { sides.right } else { sides.bottom }
 }
 
@@ -29,24 +30,24 @@ pub fn page(style: &Style, playbar: bool) -> Frame {
     Frame::central_panel(style).inner_margin(Margin { bottom, ..Margin::same(MARGIN) })
 }
 
-/// The album grid's page frame: the grid leaves a little width unused (`albums::SPARE`), taken out of its right margin.
+/// The grid page's frame: the grid leaves a little width unused (`grid::SPARE`), taken out of its right margin.
 pub fn grid(style: &Style, playbar: bool) -> Frame {
     let mut frame = page(style, playbar);
-    frame.inner_margin.right -= albums::SPARE as i8;
+    frame.inner_margin.right -= SPARE as i8;
     frame
 }
 
-/// Now playing's panel in the split view of `avail` space, and its frame. Where its cover is limited by the other
+/// The side panel in the split view of `avail` space, and its frame. Where its cover is limited by the other
 /// dimension, the panel is no bigger than the cover and its margins, so that the gaps around the cover are even.
-/// `keybinds`: the keybinds are shown in it, which have no cover and need the width.
-pub fn now_playing(style: &Style, avail: Vec2, sides: Sides, keybinds: bool) -> (Panel, Frame) {
+/// `full`: the panel keeps its half, as when a list without a cover is shown in it (the keybinds) that needs the width.
+pub fn side_panel(style: &Style, avail: Vec2, sides: Sides, full: bool) -> (Panel, Frame) {
     let wide = avail.x > avail.y;
-    let size = size(avail, sides, keybinds);
+    let size = size(avail, sides, full);
     let panel = match (wide, sides.right, sides.bottom) {
-        (true, false, _) => Panel::left("now_playing"),
-        (true, true, _) => Panel::right("now_playing"),
-        (false, _, false) => Panel::top("now_playing"),
-        (false, _, true) => Panel::bottom("now_playing"),
+        (true, false, _) => Panel::left("side_panel"),
+        (true, true, _) => Panel::right("side_panel"),
+        (false, _, false) => Panel::top("side_panel"),
+        (false, _, true) => Panel::bottom("side_panel"),
     };
     // The grid's margin alone parts the two pages, so that gap is no wider than the others.
     let mut frame = page(style, true);
@@ -61,12 +62,12 @@ pub fn now_playing(style: &Style, avail: Vec2, sides: Sides, keybinds: bool) -> 
 }
 
 /// The panel's width in a wide window, its height in a tall one: half, or less to fit the cover.
-fn size(avail: Vec2, sides: Sides, keybinds: bool) -> f32 {
+fn size(avail: Vec2, sides: Sides, full: bool) -> f32 {
     let margin = f32::from(MARGIN);
     if avail.x > avail.y {
         // Cover on top of the songs: it is limited by the height, so the width follows it.
         let (half, height) = (avail.x / 2.0, avail.y - margin);
-        if half - margin <= height && !keybinds {
+        if half - margin <= height && !full {
             (tall_cover(half - margin, height) + margin).max(MIN_SIDE_PANEL).min(half)
         } else {
             half

@@ -16,14 +16,7 @@ pub fn entry(key: &str, name: &str, current: bool) -> Entry {
     (key.to_string(), capitalized(name), current)
 }
 
-/// A label with a capital first letter.
-pub fn capitalized(label: &str) -> String {
-    let mut label = label.to_string();
-    if let Some(first) = label.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    label
-}
+pub use deskkit_core::text::capitalized;
 
 /// Draws one line of text vertically centred at the left of `rect`, cut with "…" if it does not fit.
 pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
@@ -152,4 +145,25 @@ pub fn field(ui: &mut Ui, input: Input<'_>, id: Id, focus: &mut bool) -> Respons
         Input::focus(ui.ctx(), id);
     }
     shown.response
+}
+
+/// A clickable numbered row: number, title and a monospace text at the right (a duration, a count). A `marked` row (the
+/// one playing, the one open) has its own background and a brighter title; the highlighted row has the hover background
+/// (a lighter one on a marked row, to still show).
+pub fn numbered_row(ui: &mut Ui, size: f32, n: usize, title: &str, trail: &str, marked: bool, lit: bool) -> Response {
+    let v = ui.visuals();
+    let (active, hovered) = (v.widgets.active.bg_fill, v.widgets.hovered.bg_fill);
+    let fill = match (marked, lit) {
+        (true, true) => Some(active.lerp_to_gamma(Color32::WHITE, 0.08)),
+        (true, false) => Some(active),
+        (false, true) => Some(hovered),
+        (false, false) => None,
+    };
+    let color = if marked { v.text_color() } else { soft(ui) };
+    // Room for the duration: wider for a song of an hour or more.
+    let trail_w = size * 0.64 * trail.len().max(5) as f32;
+    let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), trail_w, fill);
+    let (font, weak) = (FontId::monospace(size), ui.visuals().weak_text_color());
+    ui.painter().text(trail.right_center(), Align2::RIGHT_CENTER, trail, font, weak);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

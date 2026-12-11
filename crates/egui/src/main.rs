@@ -3,7 +3,6 @@
 mod app;
 mod covers;
 mod input;
-mod layout;
 mod pages;
 mod playbar;
 

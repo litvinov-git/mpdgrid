@@ -1,11 +1,14 @@
-# `crates/egui/src/pages/prompt.rs`
+# `crates/deskkit/src/prompt.rs`
 
-What the album grid and the queue have in common: the search field, the sort list and the highlight.
+The highlight model every list and grid shares: the search field, the sort list and the highlighted item. One highlight
+serves the keys and the pointer, drawn as hover. mpdgrid's pages hold a `Prompt<Target>` (`crates/egui/src/pages/prompt.rs` is
+only the alias), the gallery's specimens a `Prompt<()>`.
 
-## `Prompt`
+## `Prompt<T>`
+`T` is what the options are asked for (`ask_options` / `answer_options` / `take_target`). `Prompt::lit()` starts with the first item highlighted.
 `mode` (`Idle`, `Search`, `Sort`), `query`, the highlight `selected`, and the moves, Enter and scroll flags waiting for the page.
 
-- `handle(event, keys) -> Out`:
+- `handle(event, keys: &Keymap) -> Out`:
   - the search key opens the search, from nothing, from the sort list or from a search whose field was left;
   - the sort key opens the sort list (closing a search that was left) and, pressed again, closes it;
   - Esc leaves the search field if something is typed in it, otherwise closes the search or the sort list;
