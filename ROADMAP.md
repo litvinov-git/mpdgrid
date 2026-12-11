@@ -25,6 +25,20 @@ The look is mostly settled; what is left is making it consistent and fixing smal
   closed an external bridge (`mpd-mpris`) would be needed, and would clash with this one.
 - [ ] A config option (`mpris = false`) to turn it off.
 
+## Alongside: deskkit (shared library for the desktop's apps; the hub is the next app)
+`crates/deskkit-core` (keybinds as data) and `crates/deskkit` (theme, theme file with live reload, key matching, widgets);
+`crates/gallery` drafts widgets on fake data (`docs/gallery/overview.md`).
+- [x] Theme with `Metrics`, a TOML theme file reloaded live, the gallery with a tweak panel and headless screenshots.
+- [x] Key matching and the key guide, list rows and inline field moved out of mpdgrid.
+- [ ] **Type-scale roles** (the "one type scale" item above, done in deskkit): replace the sizes computed by hand in
+  `pages/mod.rs`, the playbar and the albums with a few roles in `Metrics`.
+- [ ] **Highlight/focus model** (`Prompt`, `Focus`, `Nav`) as a reusable cursor with search and sort state, once the hub needs it.
+- [ ] **Actions and keymap**: the app declares actions, deskkit resolves a key through a context stack (global, page,
+  modal, text field), and the keybinds pane is generated from the same list.
+- [ ] **Generic plumbing** from `mpdgrid-core` into `deskkit-core` (config file with a commented first run, saved state, cli)
+  when the hub needs it.
+- [ ] A gallery specimen for every widget that is shared; a screenshot per specimen at scales 1.0, 1.3 and 1.5 as a check.
+
 ## Next: playlists
 
 Stored playlists are only reachable through the options (add to / new) today. The goal is to make them a normal part of the app.

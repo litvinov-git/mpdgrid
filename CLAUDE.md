@@ -1,12 +1,12 @@
 # mpdgrid
 
 A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
-TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
+TOML config. Built for one person's own use, on Linux (the user's own compositor; it was Hyprland). Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
 
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `docs/<crate>/<file>.md` for the file you are touching (one doc per source file, mirroring `crates/<crate>/src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
 The egui version on `main` is the maintained one; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares them).
-The repo is a Cargo workspace: `crates/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
+The repo is a Cargo workspace: `crates/deskkit-core` (keybinds as data) and `crates/deskkit` (egui + FastFrame pieces shared by the desktop's apps: theme with a live-reloaded file, key matching, widgets), `crates/gallery` (the widgets on fake data, a theme tweak panel, headless screenshots), `crates/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
 media controls) and `crates/egui` (the binary `mpdgrid`). Another toolkit is another crate that uses the core.
 
 ## Build, run, test
@@ -46,7 +46,7 @@ cargo fmt --all                # rustfmt.toml: 120 columns, compact style
   the albums exist.
 
 ### Keys
-Binds match **key events**, not typed text (egui: `input/keyboard.rs`; the bind itself is `keys.rs` in the core), so they work on any layout; no bind acts in a
+Binds match **key events**, not typed text (egui: `deskkit::input`; the bind itself is `keys.rs` in `deskkit-core`), so they work on any layout; no bind acts in a
 text field. A search takes two Esc: leave the field, then close. Modifiers must match exactly. Configurable (`[keys]` in the config, a key or a combo like `ctrl+f`): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
 `motion [i j k l]` (up, left, down, right; with Shift: focus that way), `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `i` invert; queue `n r i` (number, random, invert;
@@ -60,9 +60,9 @@ crates/core    (no toolkit)                              crates/egui    (the app
            serves mpris::Media) ◄── Cmd channel ──────────  App.ui(): snapshot of backend::Shared ──► Env ──►
   backend/mpd.rs: the Source for MPD                          input (on_event) ──► playbar + pages ──► options
   player.rs: Track, Status, Cmd   library.rs: albums, sort    layout.rs: margins, side and size of the Now playing panel
-  covers.rs: Loader (threads + disk cache)                    covers.rs: textures; input/keyboard.rs: key events vs Bind
+  covers.rs: Loader (threads + disk cache)                    covers.rs: textures; deskkit::input: key events vs Bind
   config.rs, keys.rs (Bind), state.rs, cli.rs, view.rs        pages/albums, pages/now_playing: both use pages/prompt::Prompt
-                                                              pages/widgets: key guide and two-column list (sort, options, help)
+                                                              deskkit::widgets: key guide and two-column list (sort, options, help)
                                                               pages/options: Options state machine + the pane
 ```
 - The UI never blocks on the network: `Backend` publishes `Shared` (albums, queue, status, playlists, error) and takes `Cmd`s.
@@ -81,7 +81,7 @@ crates/core    (no toolkit)                              crates/egui    (the app
 - Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
   Input, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
-- Square corners, dark theme (`theme.rs`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
+- Square corners, dark theme (`deskkit::theme`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
 - Update `docs/<crate>/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
 
 ## Working with the user (important)
@@ -97,7 +97,14 @@ crates/core    (no toolkit)                              crates/egui    (the app
   could not verify.
 - They do not want features or text beyond what they asked for; propose, then do.
 
-## Testing the UI on Hyprland
+## Drafting and testing the UI
+- **No compositor tooling**: the user moved to their own compositor, so the `hyprctl` recipes below do not work (kept for
+  reference). Draft and check widgets in `crates/gallery` (`just gallery`; `just shot NAME /abs/out.png [scale] [WxH]` renders a
+  specimen headless to a PNG you can look at, at any scale). Tune colours and spacing live through
+  `~/.config/desk/theme.toml` (reloaded while running) or the gallery's tweak panel. A change to a page of an app (not a
+  `deskkit` widget) cannot be seen headless: say so.
+
+### Old Hyprland recipes (do not work on the user's own compositor)
 - Launch: `hyprctl dispatch 'hl.dsp.exec_cmd("/home/vlitvinov/player/target/release/mpdgrid")'` (the config is Lua; the old
   `hyprctl dispatch exec` syntax and `sendshortcut` do not work on 0.57).
 - Keys: `hyprctl dispatch 'hl.dsp.send_shortcut({ mods = "", key = "semicolon", window = "class:mpdgrid" })'` (`SHIFT` for `?`:
