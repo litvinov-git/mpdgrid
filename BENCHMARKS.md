@@ -169,3 +169,30 @@ more, egui is the safer base today, and Slint is worth it mainly for its low mem
 - One machine, one session each; small differences are noise.
 - The off-screen compositor is not a real desktop. The two real-display tables and the off-screen ones should not be mixed.
 - The Slint version has not been used much on a real desktop yet, and its scrolling there is unmeasured.
+
+## GPUI (branch `gpui`, measured 2026-12-11)
+A fourth version, `crates/gpui` (GPUI 0.3 with gpui-component 0.13), on the same `mpdgrid-core` as the egui one. It does **not**
+have all the features yet (no zoom, simpler panel sizes, default gpui-component look; see `docs/gpui/overview.md`), so the
+code size is not a like-for-like number.
+
+Measured with `bench/measure.py` (a private off-screen `sway` at 1920×1080, a private silent MPD, a synthetic library of 128
+albums with 600×600 covers, zoom 1.2, warm cache, medians of 5 runs, Intel UHD, `dbus-run-session`). Both binaries were built
+alone (`cargo build --release -p …`). These are **not** the same session or script as the tables above (their script was not
+kept), so compare the two columns here, not with the older tables.
+
+| | egui | GPUI |
+| --- | --- | --- |
+| Window appears | 92 ms | 229 ms |
+| CPU time, first 5 s | 0.11 s | 0.23 s |
+| Private memory | 45 MB | 72 MB |
+| PSS | 71 MB | 104 MB |
+| RSS | 175 MB | 208 MB |
+| Threads | 16 | 30 |
+| Idle CPU (nothing playing) | 0.0% | 0.0% |
+| Binary | 29.5 MB | 71.0 MB |
+| Crates in the dependency tree | 324 | 677 |
+| Lines in the UI crate (without blanks and comments) | 1,559 | 983 |
+| Lines in `mpdgrid-core` (shared) | 1,992 | 1,992 |
+
+Not measured: GPU use, the first run with an empty cache, large libraries, interaction costs, playing (the status moves the
+progress line), and the first build time of GPUI (about 6 minutes on 3 capped cores). Idle was measured stopped only.

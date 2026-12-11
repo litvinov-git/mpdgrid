@@ -6,6 +6,8 @@ TOML config. Built for one person's own use, on Linux/Hyprland. Repo: `git@githu
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `docs/<crate>/<file>.md` for the file you are touching (one doc per source file, mirroring `crates/<crate>/src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
 The egui version on `main` is the maintained one; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares them).
+On the `gpui` branch there is also `crates/gpui` (`mpdgrid-gpui`, GPUI + gpui-component; `docs/gpui/overview.md`); `bench/` has the
+benchmark harness (`measure.py`, run under `dbus-run-session`; it only uses its own sway, MPD and config).
 The repo is a Cargo workspace: `crates/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
 media controls) and `crates/egui` (the binary `mpdgrid`). Another toolkit is another crate that uses the core.
 
