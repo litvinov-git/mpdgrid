@@ -6,7 +6,7 @@ TOML config. Built for one person's own use, on Linux (the user's own compositor
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `docs/<crate>/<file>.md` for the file you are touching (one doc per source file, mirroring `crates/<crate>/src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
 The egui version on `main` is the maintained one; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares them).
-The repo is a Cargo workspace: `crates/deskkit-core` (keybinds as data) and `crates/deskkit` (egui + FastFrame pieces shared by the desktop's apps: theme with a live-reloaded file, key matching, widgets), `crates/gallery` (the widgets on fake data, a theme tweak panel, headless screenshots), `crates/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
+The repo is a Cargo workspace: `crates/deskkit-core` (keymap, directions, focus regions, fuzzy search as plain data) and `crates/deskkit` (egui + FastFrame pieces shared by the desktop's apps: theme with a live-reloaded file, key matching, the highlight model `prompt`, focus, widgets, `items` (a list or a grid with the highlight built in), the grid tiles, `image`, the cover page, the playbar, layout), `crates/gallery` (all of them on fake data, navigated with the player's keys, a theme tweak panel, headless screenshots), `crates/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
 media controls) and `crates/egui` (the binary `mpdgrid`). Another toolkit is another crate that uses the core.
 
 ## Build, run, test
@@ -61,8 +61,9 @@ crates/core    (no toolkit)                              crates/egui    (the app
   backend/mpd.rs: the Source for MPD                          input (on_event) ──► playbar + pages ──► options
   player.rs: Track, Status, Cmd   library.rs: albums, sort    layout.rs: margins, side and size of the Now playing panel
   covers.rs: Loader (threads + disk cache)                    covers.rs: textures; deskkit::input: key events vs Bind
+                                                              deskkit::prompt: highlight, search, sort (pages hold a Prompt<Target>)
   config.rs, keys.rs (Bind), state.rs, cli.rs, view.rs        pages/albums, pages/now_playing: both use pages/prompt::Prompt
-                                                              deskkit::widgets: key guide and two-column list (sort, options, help)
+                                                              deskkit::{widgets,items,grid,image,page,playbar,layout}: key guide and two-column list (sort, options, help)
                                                               pages/options: Options state machine + the pane
 ```
 - The UI never blocks on the network: `Backend` publishes `Shared` (albums, queue, status, playlists, error) and takes `Cmd`s.
