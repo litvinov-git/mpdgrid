@@ -14,7 +14,7 @@ highlights the item it moves over; false leaves focus to the keys, clicks still 
 The desktop's keys (`deskkit_core::keys::Keymap`, flattened into `[keys]` and reachable through `Deref`) plus the player's own.
 A key alone or with modifiers: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `motion` (a list of four:
 up, left, down, right, `i j k l`; `motions()` pairs them with their `Direction`, `focus()` does the same with Shift added), `next`/`previous` (`n`/`p`). Each is parsed into a
-`keys::Bind` (`keys.md`). `check` rejects two equal binds (the Shift + motion ones included)
+`deskkit_core::keys::Bind`. `check` rejects two equal binds (the Shift + motion ones included)
 and the keys already in use (`TAKEN`: the fixed keys, Ctrl zoom, Ctrl+C/X/V). The arrows (left and right seek), Enter, Esc, Space and the letters inside the sort list and the options are fixed.
 
 ## Behaviour

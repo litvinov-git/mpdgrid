@@ -34,8 +34,6 @@ impl Env<'_> {
     }
 }
 
-pub use crate::player::fmt_time;
-
 /// A square cover `side` points wide from a thumbnail of `px` pixels, keeping its aspect ratio; an empty placeholder
 /// until it has loaded.
 pub fn draw_cover(ui: &mut Ui, cover: &Cover, side: f32, px: u32, sense: Sense, covers: &mut Covers) -> Response {

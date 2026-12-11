@@ -40,8 +40,6 @@ impl Focus {
     }
 }
 
-pub use deskkit_core::nav::{Direction, Nav};
-
 #[cfg(test)]
 mod tests {
     use super::*;

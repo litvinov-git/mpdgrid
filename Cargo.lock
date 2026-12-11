@@ -1928,6 +1928,7 @@ name = "mpdgrid"
 version = "0.1.0"
 dependencies = [
  "deskkit",
+ "deskkit-core",
  "eframe",
  "egui",
  "fastframe-scroll",

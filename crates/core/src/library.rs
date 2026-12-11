@@ -1,7 +1,6 @@
 //! Albums: one per directory in the MPD database, with their sort orders and fuzzy search.
 
 use crate::{covers::Cover, player::Track};
-pub use deskkit_core::search::fuzzy;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 

@@ -5,10 +5,9 @@ use crate::{
     backend::Backend,
     covers::Cover,
     library::{self, Album},
-    player::{Cmd, Track, fmt_time},
+    player::{Cmd, Track},
 };
-
-pub use deskkit_core::text::capitalized;
+use deskkit_core::text::{capitalized, fmt_time};
 
 /// What the options of an item can do with it.
 pub enum Action {

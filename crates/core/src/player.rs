@@ -88,16 +88,3 @@ pub enum Cmd {
     /// Nothing to do: only wakes the worker, which then looks at the media keys.
     Wake,
 }
-
-pub use deskkit_core::text::fmt_time;
-
-#[cfg(test)]
-mod tests {
-    use super::fmt_time;
-
-    #[test]
-    fn hours_show_from_an_hour_on() {
-        assert_eq!((fmt_time(187.9), fmt_time(3599.0)), ("3:07".into(), "59:59".into()));
-        assert_eq!((fmt_time(3600.0), fmt_time(4350.0)), ("1:00:00".into(), "1:12:30".into()));
-    }
-}

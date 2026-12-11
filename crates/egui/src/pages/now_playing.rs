@@ -2,7 +2,7 @@
 //! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
 use super::prompt::{INVERT, Out, Prompt};
-use super::{Env, cover_page, fmt_time, heading, text_size};
+use super::{Env, cover_page, heading, text_size};
 use crate::{
     backend::Backend,
     config::Keys,
@@ -14,6 +14,7 @@ use deskkit::{
     items,
     widgets::{Entry, entry, numbered_row},
 };
+use deskkit_core::text::fmt_time;
 use egui::{Event, Ui};
 use mpdgrid_core::options::Target;
 

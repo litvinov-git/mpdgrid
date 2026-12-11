@@ -1,6 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use crate::keys::{Bind, Keymap};
+use deskkit_core::keys::{Bind, Keymap};
 use serde::Deserialize;
 use std::path::PathBuf;
 
