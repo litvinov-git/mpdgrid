@@ -50,11 +50,12 @@ Dark only. Corner radius 0 everywhere.
 - Every layout rule here must hold at every scale, including fractional ones (no gap appearing at some sizes).
 
 ### Spacing
-- **Page margin: 15 pt** around the pages (`MARGIN`). The same distance separates the two panels, both side by side and
-  stacked. Measured on screen, the outer edges and the gap between the panels look equal.
+- **Page margin: 15 pt** around each page (`MARGIN`). Where the two panels meet, both keep theirs, so the gap between
+  them is **30 pt**, twice the outer edges, both side by side and stacked.
 - Gap between album covers: egui's item spacing (8 pt), smaller than the page margin on purpose.
 - With a song playing the pages have **no bottom margin**: content scrolls right down to the progress line. The one
-  exception is Now playing at the bottom of a tall window, which keeps the margin under its cover.
+  exception is Now playing at the bottom of a tall window: it keeps the margin under its cover, and the grid above it
+  ends with its margin.
 - The same margins apply in every view: the grid's right edge matches its left in split, single and without a song.
 
 ## 3. Layout
@@ -71,7 +72,7 @@ Two views, switched with `v` and **remembered** between runs.
 | taller than wide | top (config `now_playing_bottom`: bottom), at most half the height | the rest |
 
 The two settings are independent, and the sizes and gaps are the same on either side. At the bottom, Now playing keeps the
-page margin between its content and the playbar.
+page margin between its content and the playbar, and the grid ends with its margin above the panel.
 
 - **Wide window, cover above the songs**: the panel is **no wider than its cover** (but at least 300 pt), so the space
   left and right of the cover equals the space above it, and the grid gets the rest. The keybinds pane keeps the half.
