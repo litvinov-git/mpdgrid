@@ -6,7 +6,7 @@ pub mod backend;
 pub mod cli;
 pub mod config;
 pub mod covers;
-pub mod keys;
+pub use deskkit_core::keys;
 pub mod library;
 pub mod mpris;
 pub mod options;
