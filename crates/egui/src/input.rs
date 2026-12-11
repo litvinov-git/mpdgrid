@@ -5,9 +5,10 @@ use crate::{
     app::App,
     pages::{Env, options::Keys as _, prompt::Prompt},
     player::Cmd,
-    view::{Focus, Nav},
+    view::{Focus, View},
 };
 use deskkit::input::{self as keyboard, Pressed, movement};
+use deskkit_core::nav::{Direction, Nav};
 use egui::{Event, Key};
 use mpdgrid_core::options::{Options, Step};
 
@@ -21,10 +22,18 @@ impl App {
         self.mouse_focus && ui.input(|i| i.events.iter().any(used))
     }
 
-    /// Focuses the page on the `left` (top) or the right (bottom), where the config puts it.
-    fn focus_side(&mut self, left: bool, two_pages: bool) {
-        if two_pages {
-            let now_playing = deskkit::layout::side_first(self.wide, self.sides) == left;
+    /// Moves the focus `way`: to the page that lies that way in the split view. The single view shows one page, so any
+    /// direction leads to the other one: back to the first page or on to the second.
+    fn move_focus(&mut self, way: Direction, two_pages: bool) {
+        if !two_pages {
+            return;
+        }
+        if self.view == View::Split {
+            if let Some(page) = self.regions.towards(self.focus, way) {
+                self.focus = page;
+            }
+        } else {
+            let now_playing = deskkit::layout::side_first(self.wide, self.sides) == way.is_backward();
             self.focus = if now_playing { Focus::NowPlaying } else { Focus::Albums };
         }
     }
@@ -145,8 +154,7 @@ impl App {
             // The highlighted item's options, or the playing one's when nothing is highlighted.
             self.prompt(two_pages).ask_options();
         } else if !prompting && let Some((way, _)) = k.focus().into_iter().find(|(_, bind)| bind.pressed(event)) {
-            // Side by side or stacked, any direction leads somewhere: back to the first page or on to the second.
-            self.focus_side(way.is_backward(), two_pages);
+            self.move_focus(way, two_pages);
         } else if !takes_text && !(prompting && keyboard::typed(event).is_some()) && self.playback(event, env) {
         } else if pressed(Key::Escape) && self.prompt(two_pages).idle() {
             self.prompt(two_pages).item = false;
@@ -181,16 +189,12 @@ impl App {
     }
 
     /// The pointer picks the focused page in the split view, only when it moves (or the focus keys would be undone).
-    pub(crate) fn focus_under_pointer(&mut self, ui: &egui::Ui, pointed: bool, pages: [(egui::Rect, Focus); 2]) {
+    pub(crate) fn focus_under_pointer(&mut self, ui: &egui::Ui, pointed: bool) {
         // Not while a search is being typed: the letters would turn into keybinds on the other page.
         if self.prompt(true).takes_text() {
             return;
         }
-        let mut regions = deskkit::focus::Regions::default();
-        for (rect, page) in pages {
-            regions.add(page, deskkit::focus::area(rect));
-        }
-        if let Some(page) = deskkit::focus::under_pointer(ui, pointed, &regions)
+        if let Some(page) = deskkit::focus::under_pointer(ui, pointed, &self.regions)
             && page != self.focus
         {
             self.focus = page;

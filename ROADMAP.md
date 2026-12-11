@@ -33,7 +33,8 @@ The look is mostly settled; what is left is making it consistent and fixing smal
 - [ ] **Type-scale roles** (the "one type scale" item above, done in deskkit): replace the sizes computed by hand in
   `pages/mod.rs`, the playbar and the albums with a few roles in `Metrics`.
 - [x] **Highlight/focus model** in deskkit: `prompt::Prompt<T>` (search, sort, highlight, moves), `focus` (regions, Shift + motion, the pointer), `Keymap`, `Direction`/`Nav`; the grid, cover page, playbar and layout too. The gallery is navigated with them.
-- [ ] Move the player's own focus (`view::Focus`, `App::on_event`) onto `deskkit::focus` and share the key routing (the gallery has its own small copy of it in `Gallery::on_event`).
+- [x] The player's focus (the pointer and Shift + motion) uses `deskkit::focus` regions.
+- [ ] Share the key routing (`App::on_event`) with the gallery's own small copy (`Gallery::on_event`).
 - [ ] **Actions and keymap**: the app declares actions, deskkit resolves a key through a context stack (global, page,
   modal, text field), and the keybinds pane is generated from the same list.
 - [ ] **Generic plumbing** from `mpdgrid-core` into `deskkit-core` (config file with a commented first run, saved state, cli)

@@ -9,8 +9,9 @@ focused.
   events that are ours are removed from egui's input (plain arrows, except while naming a playlist; every key but Esc
   while the keybinds or the options are open without a text field) so widgets behind do not react.
 - `pointed(ui)`: the pointer did something this frame and `mouse_focus` is on (goes into `Env`).
-- `focus_under_pointer`: focuses the page the pointer moves over; nothing while a search is being typed.
-- `focus_side` (the Shift + motion binds), `playback` (next, previous, seek, Space), `movement` (what counts as a move).
+- `focus_under_pointer`: focuses the page the pointer moves over, by `App::regions` (the pages' rectangles, recorded when the split view is drawn); nothing while a search is being typed.
+- `move_focus` (the Shift + motion binds): in the split view the page that lies that way (`Regions::towards`; nothing if none does), in the single view the other page.
+- `playback` (next, previous, seek, Space), `movement` (what counts as a move).
 
 ## Key routing (`on_event`)
 In this order, first match wins:

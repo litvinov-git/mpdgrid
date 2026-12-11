@@ -25,6 +25,8 @@ pub struct App {
     pub(crate) spaced: bool,
     /// The window was wider than tall when last drawn: the pages sit side by side.
     pub(crate) wide: bool,
+    /// Where the two pages were drawn in the split view: the pointer and the focus keys go by it.
+    pub(crate) regions: deskkit::focus::Regions<Focus>,
     pub(crate) albums: albums::State,
     pub(crate) np: now_playing::State,
     /// The options of an item, open: they take the place of Now playing.
@@ -56,6 +58,7 @@ impl App {
             focus: Focus::Albums,
             spaced: false,
             wide: true,
+            regions: Default::default(),
             albums: Default::default(),
             np: Default::default(),
             options: None,
@@ -212,8 +215,10 @@ impl App {
                 let rest = egui::CentralPanel::default()
                     .frame(grid_page)
                     .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
-                let pages = [(pane_side.response.rect, Focus::NowPlaying), (rest.response.rect, Focus::Albums)];
-                self.focus_under_pointer(ui, env.pointed, pages);
+                self.regions.clear();
+                self.regions.add(Focus::NowPlaying, deskkit::focus::area(pane_side.response.rect));
+                self.regions.add(Focus::Albums, deskkit::focus::area(rest.response.rect));
+                self.focus_under_pointer(ui, env.pointed);
             }
             // Otherwise one thing fills the window: the pane,
             _ if pane_open => {
