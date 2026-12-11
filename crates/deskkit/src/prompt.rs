@@ -100,6 +100,19 @@ impl<T> Prompt<T> {
         self.mode == Mode::Search && self.typing
     }
 
+    /// A move key brings the highlight back first: gives the page one if it has none and says whether it had none. The
+    /// app then decides whether that is all the key does (Enter, in the usual case).
+    pub fn bring_back(&mut self) -> bool {
+        !std::mem::replace(&mut self.item, true)
+    }
+
+    /// A move that is meant for the highlight: recorded unless the sort list is open, which takes letters only.
+    pub fn go(&mut self, nav: Nav) {
+        if self.mode != Mode::Sort {
+            self.nav(nav);
+        }
+    }
+
     /// Records a move or Enter; the page applies them in `frame`.
     pub fn nav(&mut self, nav: Nav) {
         match nav {

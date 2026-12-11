@@ -18,9 +18,9 @@ mod tweak;
 
 use deskkit::{
     focus::{self, Regions},
-    input::{self as keyboard, Pressed, movement},
-    items,
+    input as keyboard, items,
     prompt::{INVERT, Out, Prompt},
+    routing::{self, Command},
     theme::Theme,
     widgets::{entry, list},
 };
@@ -122,61 +122,57 @@ impl Gallery {
         order
     }
 
-    /// One key event: the keybinds list takes the keyboard when open; a prompt takes the letters; otherwise the keys
-    /// move, switch the view, open the tweak panel, move the focus or go to the region's search and sort.
+    /// One key event: the keybinds list takes the keyboard when open; otherwise `deskkit::routing` says what it asks
+    /// for: to move, switch the view, open the tweak panel, move the focus or go to the region's search and sort.
     fn on_event(&mut self, event: &Event) {
         let keys = self.keys.clone();
-        let escape = keyboard::plain(event, Key::Escape);
         if self.help {
-            if keys.help.pressed(event) || escape {
-                self.help = false;
-            }
+            self.help &= !routing::closes_help(&keys, event);
             return;
         }
-        let (prompting, typing) = self.prompt().map_or((false, false), |p| (p.prompting(), p.takes_text()));
-        if let Some(nav) = movement(&keys, event, prompting, typing) {
-            let Some(prompt) = self.prompt() else { return };
-            // A move key brings a highlight back first; Enter then only does that.
-            if !std::mem::replace(&mut prompt.item, true) && nav == Nav::Enter {
-                return;
-            }
-            if !(prompting && !typing) {
-                prompt.nav(nav);
-            }
-        } else if !prompting && keys.view.pressed(event) {
-            self.single = !self.single;
-        } else if !prompting && keys.help.pressed(event) {
-            self.help = true;
-        } else if !prompting && keys.options.pressed(event) {
-            self.tweaking = !self.tweaking;
-        } else if !prompting && let Some((way, _)) = keys.focus().into_iter().find(|(_, bind)| bind.pressed(event)) {
-            // Side by side any direction finds the neighbour; with one region shown it leads to the other.
-            let other = if self.focus == Region::Side { Region::Page } else { Region::Side };
-            let found = self.regions.towards(self.focus, way);
-            if let Some(to) = found.or(self.single.then_some(other)) {
-                self.focus = to;
-            }
-        } else if escape && self.prompt().is_some_and(|p| p.idle()) {
-            if self.tweaking {
-                self.tweaking = false;
-            } else if let Some(prompt) = self.prompt() {
-                prompt.item = false;
-            }
-        } else if let Some(out) = self.prompt().map(|p| p.handle(event, &keys)) {
-            if let Out::Sort(letter) = out {
-                match self.focus {
-                    Region::Side => self.sort_side(letter),
-                    Region::Page => {
-                        (specimens::ALL[self.selected].keys.expect("a prompt").sort)(&mut self.state, letter)
-                    }
+        match routing::command(&keys, event, self.prompt().map(|p| &*p)) {
+            Command::Move(nav) => {
+                let Some(prompt) = self.prompt() else { return };
+                // A move key brings a highlight back first; Enter then only does that.
+                if !(prompt.bring_back() && nav == Nav::Enter) {
+                    prompt.go(nav);
                 }
             }
-            // The search needs a highlight: Enter takes it.
-            if let Some(prompt) = self.prompt()
-                && prompt.takes_text()
-            {
-                prompt.item = true;
+            Command::View => self.single = !self.single,
+            Command::Help => self.help = true,
+            Command::Options => self.tweaking = !self.tweaking,
+            Command::Focus(way) => {
+                // Side by side any direction finds the neighbour; with one region shown it leads to the other.
+                let other = if self.focus == Region::Side { Region::Page } else { Region::Side };
+                let found = self.regions.towards(self.focus, way);
+                if let Some(to) = found.or(self.single.then_some(other)) {
+                    self.focus = to;
+                }
             }
+            Command::Leave if self.tweaking => self.tweaking = false,
+            Command::Leave => {
+                if let Some(prompt) = self.prompt() {
+                    prompt.item = false;
+                }
+            }
+            Command::Other => self.page_event(event, &keys),
+        }
+    }
+
+    /// An event for the focused region's prompt: its search and sort keys.
+    fn page_event(&mut self, event: &Event, keys: &Keymap) {
+        let Some(out) = self.prompt().map(|p| p.handle(event, keys)) else { return };
+        if let Out::Sort(letter) = out {
+            match self.focus {
+                Region::Side => self.sort_side(letter),
+                Region::Page => (specimens::ALL[self.selected].keys.expect("a prompt").sort)(&mut self.state, letter),
+            }
+        }
+        // The search needs a highlight: Enter takes it.
+        if let Some(prompt) = self.prompt()
+            && prompt.takes_text()
+        {
+            prompt.item = true;
         }
     }
 

@@ -14,7 +14,7 @@ focused.
 - `playback` (next, previous, seek, Space), `movement` (what counts as a move).
 
 ## Key routing (`on_event`)
-In this order, first match wins:
+`deskkit::routing::command` (`docs/deskkit/routing.md`) says what a key asks for; the list below is what the player does with it. In this order, first match wins:
 1. The keybinds pane is open: the help key and Esc close it; otherwise only `playback`.
 2. Options are open: a playback key they have no use for (`Options::takes`) plays; anything else goes to
    `Options::handle`, and a chosen action runs. While a playlist is being named, everything goes to the options.

@@ -16,5 +16,6 @@ pub mod layout;
 pub mod page;
 pub mod playbar;
 pub mod prompt;
+pub mod routing;
 pub mod theme;
 pub mod widgets;

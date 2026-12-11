@@ -4,7 +4,7 @@
 
 - Look: `theme` (palette, shape, metrics), `file` (a theme file with live reload).
 - Input and the highlight model: `input` (keys matched against egui events), `prompt` (search, sort and the highlighted item),
-  `focus` (which region has the focus).
+  `focus` (which region has the focus), `routing` (what a key event asks for, shared by the apps' `on_event`).
 - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in), `grid`
   (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `layout` (margins and
   the side panel).

@@ -7,7 +7,10 @@ use crate::{
     player::Cmd,
     view::{Focus, View},
 };
-use deskkit::input::{self as keyboard, Pressed, movement};
+use deskkit::{
+    input::{self as keyboard, Pressed},
+    routing::{self, Command},
+};
 use deskkit_core::nav::{Direction, Nav};
 use egui::{Event, Key};
 use mpdgrid_core::options::{Options, Step};
@@ -103,10 +106,9 @@ impl App {
     /// letters; otherwise the keys move, switch the view, play and pause, or go to the page's search and sort.
     fn on_event(&mut self, event: &Event, env: &Env, two_pages: bool) {
         let k = &self.keys;
-        let pressed = |key: Key| keyboard::plain(event, key);
         // The panes that take over the keyboard come first.
         if self.help {
-            if k.help.pressed(event) || pressed(Key::Escape) {
+            if routing::closes_help(k, event) {
                 self.help = false;
             } else {
                 self.playback(event, env);
@@ -129,40 +131,36 @@ impl App {
             }
             return;
         }
-        // Is a prompt open on the focused page, and is it the one that takes typing?
+        // The keys' meaning is `deskkit::routing`'s; what each does here is below.
+        let keys = self.keys.clone();
+        let command = routing::command(&keys, event, Some(&*self.prompt(two_pages)));
         let (prompting, takes_text) = {
             let p = self.prompt(two_pages);
             (p.prompting(), p.takes_text())
         };
-        let movement = movement(&self.keys, event, prompting, takes_text);
-        let k = &self.keys;
-        if let Some(nav) = movement {
-            // A move key brings a highlight back first. Enter then only does that, and so does any move in the queue,
-            // where the highlight comes back on the playing song.
-            if self.ensure_item(two_pages, env.playing) && (nav == Nav::Enter || !self.on_albums(two_pages)) {
-                return;
+        match command {
+            Command::Move(nav) => {
+                // A move key brings a highlight back first. Enter then only does that, and so does any move in the queue,
+                // where the highlight comes back on the playing song.
+                if self.ensure_item(two_pages, env.playing) && (nav == Nav::Enter || !self.on_albums(two_pages)) {
+                    return;
+                }
+                self.prompt(two_pages).go(nav);
             }
-            // The sort list takes letters only.
-            if !(prompting && !takes_text) {
-                self.prompt(two_pages).nav(nav);
-            }
-        } else if !prompting && k.view.pressed(event) {
-            self.view = self.view.toggled();
-        } else if !prompting && k.help.pressed(event) {
-            self.help = true;
-        } else if !prompting && k.options.pressed(event) {
+            Command::View => self.view = self.view.toggled(),
+            Command::Help => self.help = true,
             // The highlighted item's options, or the playing one's when nothing is highlighted.
-            self.prompt(two_pages).ask_options();
-        } else if !prompting && let Some((way, _)) = k.focus().into_iter().find(|(_, bind)| bind.pressed(event)) {
-            self.move_focus(way, two_pages);
-        } else if !takes_text && !(prompting && keyboard::typed(event).is_some()) && self.playback(event, env) {
-        } else if pressed(Key::Escape) && self.prompt(two_pages).idle() {
-            self.prompt(two_pages).item = false;
-        } else {
-            self.page_handle(event, env, two_pages);
-            // The search needs a highlight: Enter plays it.
-            if self.prompt(two_pages).takes_text() {
-                self.ensure_item(two_pages, env.playing);
+            Command::Options => self.prompt(two_pages).ask_options(),
+            Command::Focus(way) => self.move_focus(way, two_pages),
+            // Playback keys, unless the search field or the sort list wants the letters.
+            _ if !takes_text && !(prompting && keyboard::typed(event).is_some()) && self.playback(event, env) => {}
+            Command::Leave => self.prompt(two_pages).item = false,
+            Command::Other => {
+                self.page_handle(event, env, two_pages);
+                // The search needs a highlight: Enter plays it.
+                if self.prompt(two_pages).takes_text() {
+                    self.ensure_item(two_pages, env.playing);
+                }
             }
         }
     }

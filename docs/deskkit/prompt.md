@@ -13,6 +13,7 @@ only the alias), the gallery's specimens a `Prompt<()>`.
   - the sort key opens the sort list (closing a search that was left) and, pressed again, closes it;
   - Esc leaves the search field if something is typed in it, otherwise closes the search or the sort list;
   - in the sort list any other letter comes back as `Out::Sort(char)` for the page to interpret.
+- `bring_back()`: a move key first brings a lost highlight back (returns whether it had to). `go(nav)`: `nav` unless the sort list is open (`routing.md`).
 - `nav(nav)`: records a move or Enter. `frame(len, cols) -> Frame` applies them: the new `selected`, `enter`, and `Frame::scroll`
   (to the top after a new search, to the highlight after a move).
 - `controls(ui, salt, sorts) -> Option<char>`: the search field (FastFrame `Input::search`, no box; a change resets the
