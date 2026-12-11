@@ -214,8 +214,7 @@ impl App {
                     }
                 });
                 let rest = egui::CentralPanel::default()
-                    // Above Now playing the grid ends with its margin, not at the playbar's line.
-                    .frame(layout::grid(ui.style(), self.wide || !self.sides.bottom))
+                    .frame(grid_page)
                     .show(ui, |ui| grid(ui, &mut self.albums, &mut self.covers));
                 let pages = [(pane_side.response.rect, Focus::NowPlaying), (rest.response.rect, Focus::Albums)];
                 self.focus_under_pointer(ui, env.pointed, pages);
