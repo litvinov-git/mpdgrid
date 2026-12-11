@@ -1,8 +1,8 @@
 //! The keybinds, as a pane that takes Now playing's place like the options do, laid out the same way.
 
 use super::text_size;
-use super::widgets::list;
 use crate::config::Keys;
+use deskkit::widgets::list;
 use egui::Ui;
 
 /// Draws the keybinds over the whole `ui`: the actions, each with its key at the right.

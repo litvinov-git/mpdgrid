@@ -1,19 +1,27 @@
-//! What the keyboard and the pointer do: every event is routed from here. `input/keyboard.rs` says which key was
+//! What the keyboard and the pointer do: every event is routed from here. `deskkit::input` says which key was
 //! pressed, this says what that means given what is open and focused.
-
-pub mod keyboard;
 
 use crate::{
     app::App,
     config::Keys,
-    input::keyboard::Pressed,
     layout,
     pages::{Env, options::Keys as _, prompt::Prompt},
     player::Cmd,
     view::{Direction, Focus, Nav},
 };
+use deskkit::input::{self as keyboard, Pressed};
 use egui::{Event, Key};
 use mpdgrid_core::options::{Options, Step};
+
+/// The arrow key that points `way`.
+fn arrow(way: Direction) -> Key {
+    match way {
+        Direction::Up => Key::ArrowUp,
+        Direction::Left => Key::ArrowLeft,
+        Direction::Down => Key::ArrowDown,
+        Direction::Right => Key::ArrowRight,
+    }
+}
 
 /// How far the left and right arrows seek, in seconds.
 const SEEK: f64 = 5.0;
@@ -212,9 +220,8 @@ fn movement(k: &Keys, event: &Event, prompting: bool, typing: bool) -> Option<Na
         return Some(Nav::Enter);
     }
     let sideways = |way: Direction| matches!(way, Direction::Left | Direction::Right);
-    let arrow = Direction::ALL
-        .into_iter()
-        .find(|&way| keyboard::plain(event, keyboard::arrow(way)) && (typing || !sideways(way)));
+    let arrow =
+        Direction::ALL.into_iter().find(|&way| keyboard::plain(event, arrow(way)) && (typing || !sideways(way)));
     let letter = || k.motions().into_iter().find(|(_, bind)| !prompting && bind.pressed(event)).map(|(way, _)| way);
     arrow.or_else(letter).map(Nav::Move)
 }

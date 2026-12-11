@@ -3,7 +3,6 @@
 use super::Env;
 use super::draw_cover;
 use super::prompt::{INVERT, Out, Prompt};
-use super::widgets::entry;
 use crate::{
     backend::Backend,
     config::Keys,
@@ -11,6 +10,7 @@ use crate::{
     library::{self, Album, Sort},
     player::Cmd,
 };
+use deskkit::widgets::entry;
 use egui::{Event, RichText, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
 use mpdgrid_core::options::Target;

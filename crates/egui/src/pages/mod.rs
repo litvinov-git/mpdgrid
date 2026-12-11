@@ -3,14 +3,14 @@ pub mod help;
 pub mod now_playing;
 pub mod options;
 pub mod prompt;
-pub mod widgets;
 
 use crate::{
     covers::{Cover, Covers},
     library::Album,
     player::Track,
 };
-use egui::{Align2, Color32, FontId, Rect, Response, RichText, Sense, Ui, text::LayoutJob, vec2};
+pub use deskkit::widgets::paint_text;
+use egui::{Response, RichText, Sense, Ui, vec2};
 
 /// What the pages work from: the library, the queue, the stored playlists and what is playing.
 pub struct Env<'a> {
@@ -36,17 +36,6 @@ impl Env<'_> {
 
 pub use crate::player::fmt_time;
 
-/// Draws one line of text vertically centred at the left of `rect`, cut with "…" if it does not fit.
-pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
-    let mut job = LayoutJob::simple_singleline(text.to_string(), FontId::proportional(size), color);
-    job.wrap.max_width = rect.width().max(0.0);
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    let galley = ui.painter().layout_job(job);
-    let at = Align2::LEFT_CENTER.align_size_within_rect(galley.size(), rect).min;
-    ui.painter().galley(at, galley, color);
-}
-
 /// A square cover `side` points wide from a thumbnail of `px` pixels, keeping its aspect ratio; an empty placeholder
 /// until it has loaded.
 pub fn draw_cover(ui: &mut Ui, cover: &Cover, side: f32, px: u32, sense: Sense, covers: &mut Covers) -> Response {
@@ -68,12 +57,12 @@ pub fn text_size(ui: &Ui, np_scale: f32) -> f32 {
     egui::TextStyle::Body.resolve(ui.style()).size * np_scale
 }
 
-/// The size of the heading's title, the one text bigger than the rest: 1.2x the body size, growing with the width of its
+/// The size of the heading's title, the one text bigger than the rest: `Metrics::title` times the body size, growing with the width of its
 /// column (half of the full growth, from at most twice the body size).
 fn title_size(ui: &Ui, np_scale: f32) -> f32 {
     let base = egui::TextStyle::Body.resolve(ui.style()).size;
     let grown = (ui.available_width() / 30.0).clamp(base, 2.0 * base);
-    (base + grown) / 2.0 * 1.2 * np_scale
+    (base + grown) / 2.0 * deskkit::theme::metrics(ui.ctx()).title * np_scale
 }
 
 /// The heading right under the cover: a title and a muted subtitle, centred.

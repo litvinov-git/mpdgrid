@@ -1,4 +1,4 @@
-# `crates/egui/src/pages/widgets.rs`
+# `crates/deskkit/src/widgets.rs`
 
 The pieces that look and behave alike wherever they appear. Use these rather than laying out another one.
 
@@ -9,9 +9,12 @@ The pieces that look and behave alike wherever they appear. Use these rather tha
   is not enough, the entries are shared evenly between as few lines as they fit on, as a centred grid whose entries
   line up. Returns the clicked entry.
 - `entry(key, name, current)`: an entry with its name capitalized.
-- `rows(len, size)`, `row(ui, size, lead, text, trail_w, background)`, `soft(ui)`: the one row every list is made of: a
+- `rows(ui, len, size)`, `row(ui, size, lead, text, trail_w, background)`, `soft(ui)`: the one row every list is made of: a
   muted lead column, the text, and room at the right. The queue, the details and the keybinds all use it.
 - `list(ui, pairs, size, keys)`: pairs as rows: a name and its value or, with `keys`, the action and its key (muted) at
   the right. Used by the options pane's details and the keybinds pane.
 - `field(ui, input, id, focus)`: a boxless text field that takes the keyboard once. Used by search and the new playlist.
-- `capitalized(label)`: a capital first letter.
+- `capitalized(label)`: a capital first letter. `paint_text(ui, rect, text, size, color)`: one line, centred vertically,
+  cut with "…".
+- Sizes that were constants (the guide's line height and gap, a row's height as a multiple of its text) are the theme's
+  `Metrics` (`docs/deskkit/theme.md`), so they can be tuned live.

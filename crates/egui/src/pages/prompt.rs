@@ -1,13 +1,9 @@
 //! What the album grid and the queue have in common: the search field and the sort list, drawn in place above the
 //! items and driven by single keys.
 
-use super::widgets::{Entry, field, guide};
-use crate::{
-    config::Keys,
-    input::keyboard::{self, Pressed},
-    library,
-    view::Nav,
-};
+use crate::{config::Keys, library, view::Nav};
+use deskkit::input::{self as keyboard, Pressed};
+use deskkit::widgets::{Entry, field, guide};
 use egui::{Align, Event, Id, Key, Response, Ui};
 use fastframe_ui::{Input, VirtualList};
 use mpdgrid_core::options::Target;

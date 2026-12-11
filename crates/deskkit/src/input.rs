@@ -2,8 +2,8 @@
 //! the layout's character when it knows it and by the key's position (US layout) otherwise, so `f` is still found on a
 //! Russian layout. Modifiers are matched too: a press with Ctrl, Alt or Shift that no bind asks for is left alone.
 
+use deskkit_core::keys::Bind;
 use egui::{Event, Key, Modifiers};
-use mpdgrid_core::{keys::Bind, view::Direction};
 
 /// Matching a configured key against egui's key events.
 pub trait Pressed {
@@ -44,16 +44,6 @@ fn press(event: &Event) -> Option<(Key, Option<Key>, Modifiers)> {
     }
 }
 
-/// The arrow key that points `way`.
-pub fn arrow(way: Direction) -> Key {
-    match way {
-        Direction::Up => Key::ArrowUp,
-        Direction::Left => Key::ArrowLeft,
-        Direction::Down => Key::ArrowDown,
-        Direction::Right => Key::ArrowRight,
-    }
-}
-
 /// Whether `event` presses the fixed key `key` with no modifier at all.
 pub fn plain(event: &Event, key: Key) -> bool {
     press(event).is_some_and(|(got, _, held)| got == key && held.is_none())
@@ -84,7 +74,7 @@ mod tests {
 
     #[test]
     fn every_named_key_is_an_egui_key() {
-        for name in mpdgrid_core::keys::NAMED {
+        for name in deskkit_core::keys::NAMED {
             assert!(egui_key(name).is_some(), "{name}");
         }
     }

@@ -6,7 +6,6 @@ mod input;
 mod layout;
 mod pages;
 mod playbar;
-mod theme;
 
 // The toolkit-neutral half, under the names the modules here use.
 use mpdgrid_core::{backend, cli, config, library, player, state, view};
@@ -22,7 +21,7 @@ fn main() -> eframe::Result {
         "mpdgrid",
         options,
         Box::new(|cc| {
-            theme::install(&cc.egui_ctx);
+            deskkit::file::install_watched(&cc.egui_ctx);
             let saved = state::load();
             // Configured scale wins; otherwise the last one used (and keep remembering it).
             let scale = cfg.ui_scale.or(saved.ui_scale).unwrap_or(1.0).clamp(0.5, 4.0);

@@ -2,7 +2,6 @@
 //! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
 use super::prompt::{INVERT, Out, Prompt};
-use super::widgets::{Entry, entry, row, rows, soft};
 use super::{Env, cover_page, fmt_time, heading, text_size};
 use crate::{
     backend::Backend,
@@ -11,6 +10,7 @@ use crate::{
     library,
     player::{Cmd, Track},
 };
+use deskkit::widgets::{Entry, entry, row, rows, soft};
 use egui::{Event, Ui};
 use mpdgrid_core::options::Target;
 
@@ -125,7 +125,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
         || Some(Target::Song(current.file.clone())),
     );
 
-    let list = keys.scroll(rows(visible.len(), size));
+    let list = keys.scroll(rows(ui, visible.len(), size));
     let cursor = st.prompt.highlighted(focused);
     list.show(ui, |ui, i| {
         let song = visible[i];

@@ -1,7 +1,7 @@
 # `crates/egui/src/input.rs`
 
 What the keyboard and the pointer do. The methods are `impl App` blocks, working on the fields `App` shares with the crate.
-`input/keyboard.rs` (`input/keyboard.md`) says which key was pressed; this says what it means given what is open and
+`deskkit::input` (`docs/deskkit/input.md`) says which key was pressed; this says what it means given what is open and
 focused.
 
 - `drop_unused(raw)`: removes Tab before egui turns it into keyboard-focus navigation between widgets.

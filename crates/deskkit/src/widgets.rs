@@ -1,27 +1,40 @@
 //! The pieces that look and behave alike wherever they appear: the key guide (the sort list, the options' actions), the
 //! rows of a list (the queue, an item's details, the keybinds) and the inline text field (search, a new playlist).
 
-use super::paint_text;
+use crate::theme::metrics;
 use egui::{
-    Align, Color32, FontId, Id, Layout, Rect, Response, RichText, Sense, Stroke, TextFormat, TextStyle, Ui, UiBuilder,
-    text::LayoutJob, vec2,
+    Align, Align2, Color32, FontId, Id, Layout, Rect, Response, RichText, Sense, Stroke, TextFormat, TextStyle, Ui,
+    UiBuilder, text::LayoutJob, vec2,
 };
 use fastframe_ui::{Input, VirtualList, input_styles};
 
 /// An entry of a key guide: the key that picks it, its name, and whether it is the current choice.
 pub type Entry = (String, String, bool);
 
-/// The height of a guide's line, in points.
-const LINE_H: f32 = 28.0;
-/// The space between a guide's entries, in points.
-const GAP: f32 = 20.0;
-
 /// A guide's entry, its name capitalized.
 pub fn entry(key: &str, name: &str, current: bool) -> Entry {
     (key.to_string(), capitalized(name), current)
 }
 
-pub use mpdgrid_core::options::capitalized;
+/// A label with a capital first letter.
+pub fn capitalized(label: &str) -> String {
+    let mut label = label.to_string();
+    if let Some(first) = label.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    label
+}
+
+/// Draws one line of text vertically centred at the left of `rect`, cut with "…" if it does not fit.
+pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
+    let mut job = LayoutJob::simple_singleline(text.to_string(), FontId::proportional(size), color);
+    job.wrap.max_width = rect.width().max(0.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    let at = Align2::LEFT_CENTER.align_size_within_rect(galley.size(), rect).min;
+    ui.painter().galley(at, galley, color);
+}
 
 /// A guide's entry as text, with its key underlined in place: the first letter of the name. A key that is not that
 /// letter (a playlist's digit) is written before the name. The `current` choice is underlined as a whole.
@@ -42,6 +55,10 @@ fn hint(key: &str, name: &str, current: bool, color: Color32, size: f32) -> Layo
 /// A key guide: the entries on a centred line, wrapping where the width ends. In a `choice` (the sorts) all but the
 /// current entries are dimmed. Returns the entry that was clicked.
 pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
+    let (line_h, gap) = {
+        let m = metrics(ui.ctx());
+        (m.line_h, m.gap)
+    };
     let avail = ui.available_width();
     let (full, dim) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
     let size = TextStyle::Body.resolve(ui.style()).size;
@@ -57,16 +74,16 @@ pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
         let per_line = count.div_ceil(lines.max(1));
         (0..per_line).map(|c| widths.iter().skip(c).step_by(per_line).copied().fold(0.0, f32::max)).collect()
     };
-    let total = |columns: &[f32]| columns.iter().sum::<f32>() + GAP * columns.len().saturating_sub(1) as f32;
+    let total = |columns: &[f32]| columns.iter().sum::<f32>() + gap * columns.len().saturating_sub(1) as f32;
     let lines = (1..count).find(|&lines| total(&columns(lines)) <= avail).unwrap_or(count);
     let columns = columns(lines.max(1));
     let mut chosen = None;
     for first in (0..count).step_by(columns.len().max(1)) {
-        let (row, _) = ui.allocate_exact_size(vec2(avail, LINE_H), Sense::hover());
+        let (row, _) = ui.allocate_exact_size(vec2(avail, line_h), Sense::hover());
         let mut x = row.center().x - total(&columns) / 2.0;
         for (n, column) in (first..count).zip(&columns) {
-            let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(*column, LINE_H));
-            x += column + GAP;
+            let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(*column, line_h));
+            x += column + gap;
             let layout = Layout::left_to_right(Align::Center);
             let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
             let label = child.add(egui::Label::new(jobs[n].clone()).truncate().sense(Sense::click()));
@@ -83,9 +100,9 @@ pub fn soft(ui: &Ui) -> Color32 {
     ui.visuals().text_color().gamma_multiply(0.8)
 }
 
-/// A scrolling list of `len` rows for text of `size`.
-pub fn rows(len: usize, size: f32) -> VirtualList<'static> {
-    VirtualList::new(len).row_height(size * 2.0).scrollable(|s| s.auto_shrink(false))
+/// A scrolling list of `len` rows for text of `size`; a row is `Metrics::row` times as high as the text.
+pub fn rows(ui: &Ui, len: usize, size: f32) -> VirtualList<'static> {
+    VirtualList::new(len).row_height(size * metrics(ui.ctx()).row).scrollable(|s| s.auto_shrink(false))
 }
 
 /// One full-width row: a muted `lead` in a column `lead_w` wide, then `text`, cut to leave `trail_w` free at the right.
@@ -98,7 +115,8 @@ pub fn row(
     trail_w: f32,
     background: Option<Color32>,
 ) -> (Response, Rect) {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size * 2.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), size * metrics(ui.ctx()).row), Sense::click());
     if let Some(fill) = background {
         ui.painter().rect_filled(rect, 0.0, fill);
     }
@@ -113,7 +131,7 @@ pub fn row(
 /// it does, shown the other way round: the action, then the key, muted, at the right. Rows without a value are left out.
 pub fn list(ui: &mut Ui, pairs: &[(String, String)], size: f32, keys: bool) {
     let pairs: Vec<_> = pairs.iter().filter(|(_, v)| !v.is_empty()).collect();
-    rows(pairs.len(), size).show(ui, |ui, i| {
+    rows(ui, pairs.len(), size).show(ui, |ui, i| {
         let (first, second) = pairs[i];
         let color = soft(ui);
         if keys {

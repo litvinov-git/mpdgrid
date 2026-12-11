@@ -1,12 +1,10 @@
 //! The options of an item (add to a playlist, queue, new playlist) and the pane that shows them: the pane takes the
 //! place of Now playing and shows the cover and the details of the album or song, with the options below.
 
-use super::widgets::{entry, field, guide, list};
 use super::{Env, cover_page, heading, text_size};
-use crate::{
-    covers::Covers,
-    input::keyboard::{self, Pressed},
-};
+use crate::covers::Covers;
+use deskkit::input::{self as keyboard, Pressed};
+use deskkit::widgets::{entry, field, guide, list};
 use egui::{Event, Id, Key, Ui};
 use fastframe_ui::Input;
 use mpdgrid_core::keys::Bind;
