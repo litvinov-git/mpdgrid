@@ -11,6 +11,7 @@ highlights the item it moves over; false leaves focus to the keys, clicks still 
 `now_playing_bottom` (default false: the split view puts Now playing on the left / top), and `keys`.
 
 ## `Keys`
+The desktop's keys (`deskkit_core::keys::Keymap`, flattened into `[keys]` and reachable through `Deref`) plus the player's own.
 A key alone or with modifiers: `search` (`f`), `sort` (`s`), `help` (`?`), `view` (`v`), `options` (`;`), `motion` (a list of four:
 up, left, down, right, `i j k l`; `motions()` pairs them with their `Direction`, `focus()` does the same with Shift added), `next`/`previous` (`n`/`p`). Each is parsed into a
 `keys::Bind` (`keys.md`). `check` rejects two equal binds (the Shift + motion ones included)

@@ -1,6 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use crate::{keys::Bind, view::Direction};
+use crate::keys::{Bind, Keymap};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -9,80 +9,36 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
-/// The keybinds: a key, alone or with modifiers (`keys.rs`). Enter, Escape, Space and the arrows are fixed.
+/// The keybinds: the desktop's (`deskkit_core::keys::Keymap`, reachable through `Deref`) and the player's own.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {
-    /// Opens the search field of the focused page.
-    pub search: Bind,
-    /// Opens the sort list of the focused page.
-    pub sort: Bind,
-    /// Shows the list of keybinds.
-    pub help: Bind,
-    /// Switches between the split view and one page at a time.
-    pub view: Bind,
-    /// Opens the options (add to a playlist, queue, new playlist) of the highlighted item.
-    pub options: Bind,
-    /// The motion keys: up, left, down, right (like `w a s d`). They move the highlight; with Shift they focus the page
-    /// that way.
-    pub motion: [Bind; 4],
+    #[serde(flatten)]
+    kit: Keymap,
     /// Play the next or the previous song.
     pub next: Bind,
     pub previous: Bind,
 }
 
-impl Default for Keys {
-    fn default() -> Self {
-        let key = |k: &str| k.parse().expect("a default key");
-        Self {
-            search: key("f"),
-            sort: key("s"),
-            help: key("?"),
-            view: key("v"),
-            options: key(";"),
-            motion: ["i", "j", "k", "l"].map(key),
-            next: key("n"),
-            previous: key("p"),
-        }
+impl std::ops::Deref for Keys {
+    type Target = Keymap;
+
+    fn deref(&self) -> &Keymap {
+        &self.kit
     }
 }
 
-/// Keys and combos that already mean something: the fixed keys, egui's zoom, and the clipboard (which never arrives
-/// as a key press).
-const TAKEN: [&str; 17] = [
-    "enter",
-    "escape",
-    "tab",
-    "space",
-    "up",
-    "down",
-    "left",
-    "right",
-    "ctrl+c",
-    "ctrl+x",
-    "ctrl+v",
-    "ctrl++",
-    "ctrl+=",
-    "ctrl+-",
-    "ctrl+0",
-    "ctrl+plus",
-    "ctrl+minus",
-];
+impl Default for Keys {
+    fn default() -> Self {
+        let key = |k: &str| k.parse().expect("a default key");
+        Self { kit: Keymap::default(), next: key("n"), previous: key("p") }
+    }
+}
 
 impl Keys {
-    /// The motion keys, each with its direction.
-    pub fn motions(&self) -> [(Direction, &Bind); 4] {
-        std::array::from_fn(|i| (Direction::ALL[i], &self.motion[i]))
-    }
-
-    /// The binds that focus a page: the motion keys with Shift.
-    pub fn focus(&self) -> [(Direction, Bind); 4] {
-        self.motions().map(|(way, bind)| (way, bind.shifted()))
-    }
-
     /// What every key does, for the list of keybinds: the key as shown, and what it does.
     pub fn guide(&self) -> Vec<(String, &'static str)> {
-        let motion = self.motion.each_ref().map(Bind::label).join(" ");
+        let motion = self.motion_label();
         [
             (self.search.label(), "Search the albums or the songs"),
             (self.sort.label(), "Sort the albums or the songs"),
@@ -106,28 +62,7 @@ impl Keys {
 
     /// No two binds may be the same, and none may be a key that is taken.
     fn check(&self) -> Result<(), String> {
-        let mut all = vec![
-            ("search", &self.search),
-            ("sort", &self.sort),
-            ("help", &self.help),
-            ("view", &self.view),
-            ("options", &self.options),
-            ("next", &self.next),
-            ("previous", &self.previous),
-        ];
-        let focus = self.focus();
-        all.extend(self.motion.iter().map(|bind| ("motion", bind)));
-        all.extend(focus.iter().map(|(_, bind)| ("motion with Shift", bind)));
-        let taken: Vec<Bind> = TAKEN.iter().filter_map(|t| t.parse().ok()).collect();
-        for (i, (a, ka)) in all.iter().enumerate() {
-            if taken.contains(ka) {
-                return Err(format!("keys.{a}: {} is already in use", ka.label()));
-            }
-            if let Some((b, _)) = all[i + 1..].iter().find(|(_, kb)| kb == ka) {
-                return Err(format!("keys.{a} and keys.{b} must be different"));
-            }
-        }
-        Ok(())
+        self.kit.check(&[("next", &self.next), ("previous", &self.previous)])
     }
 }
 

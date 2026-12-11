@@ -89,12 +89,7 @@ pub enum Cmd {
     Wake,
 }
 
-/// A time or a length: `3:07`, or `1:12:30` from an hour on.
-pub fn fmt_time(secs: f64) -> String {
-    let s = secs.max(0.0) as u64;
-    let (hours, minutes, seconds) = (s / 3600, s / 60 % 60, s % 60);
-    if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
-}
+pub use deskkit_core::text::fmt_time;
 
 #[cfg(test)]
 mod tests {

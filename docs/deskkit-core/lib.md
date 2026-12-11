@@ -1,4 +1,11 @@
 # `crates/deskkit-core/src/lib.rs`
 
-`deskkit-core`: what the desktop's apps share that needs no toolkit. Today only `keys` (a configured key as data). The
-core crates depend on it (`mpdgrid-core` re-exports it as `keys`); `deskkit` matches it against egui's events.
+`deskkit-core`: what the desktop's apps share that needs no toolkit. The core crates depend on it (`mpdgrid-core`
+re-exports `keys`, `view::{Direction, Nav}`, `library::fuzzy`, `player::fmt_time` and `options::capitalized`); `deskkit` matches
+the keys against egui's events and draws.
+
+- `keys` (`keys.md`): `Bind` and `Keymap`, the keybinds every app has (search, sort, help, view, options, motion).
+- `nav`: `Direction` (up, left, down, right) and `Nav` (a move or Enter).
+- `focus`: `Regions<R>`: which region is under a point and which is nearest in a direction (the focus keys). Tests.
+- `search`: `fuzzy(items, query)`: the indices matching loosely, best first. Test.
+- `text`: `fmt_time` (`3:07`, `1:12:30`) and `capitalized`. Tests.

@@ -1,10 +1,7 @@
 //! Albums: one per directory in the MPD database, with their sort orders and fuzzy search.
 
 use crate::{covers::Cover, player::Track};
-use nucleo_matcher::{
-    Config, Matcher, Utf32Str,
-    pattern::{CaseMatching, Normalization, Pattern},
-};
+pub use deskkit_core::search::fuzzy;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -24,21 +21,6 @@ pub struct Album {
     pub cover: Cover,
     /// "artist album year", lowercase: what a search matches against.
     pub search: String,
-}
-
-/// The indices of the items matching `query` loosely (its letters in order, as in a fuzzy finder), best match first.
-pub fn fuzzy<S: AsRef<str>>(items: impl Iterator<Item = S>, query: &str) -> Vec<usize> {
-    let mut matcher = Matcher::new(Config::DEFAULT);
-    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-    let mut buf = Vec::new();
-    let mut scored: Vec<(u32, usize)> = items
-        .enumerate()
-        .filter_map(|(i, item)| {
-            pattern.score(Utf32Str::new(item.as_ref(), &mut buf), &mut matcher).map(|score| (score, i))
-        })
-        .collect();
-    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    scored.into_iter().map(|(_, i)| i).collect()
 }
 
 /// A new seed for a random order: the time.

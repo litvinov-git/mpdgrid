@@ -6,3 +6,4 @@ description = "deskkit without a toolkit: what the desktop's apps share that nee
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+nucleo-matcher = "0.3"

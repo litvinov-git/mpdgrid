@@ -1,6 +1,7 @@
 //! A configured key as plain data, for every toolkit: `f`, `ctrl+f`, `alt+shift+enter`. A UI matches its own key events
 //! against it (a key is a lower-case character or one of `NAMED`).
 
+use crate::nav::Direction;
 use serde::Deserialize;
 
 /// The keys that have a name instead of a character.
@@ -117,6 +118,105 @@ impl Bind {
             key = key[..1].to_string() + &self.key[1..];
         }
         held.chain([key]).collect::<Vec<_>>().join(" + ")
+    }
+}
+
+/// Keys and combos that already mean something: the fixed keys, egui's zoom, and the clipboard (which never arrives
+/// as a key press).
+const TAKEN: [&str; 17] = [
+    "enter",
+    "escape",
+    "tab",
+    "space",
+    "up",
+    "down",
+    "left",
+    "right",
+    "ctrl+c",
+    "ctrl+x",
+    "ctrl+v",
+    "ctrl++",
+    "ctrl+=",
+    "ctrl+-",
+    "ctrl+0",
+    "ctrl+plus",
+    "ctrl+minus",
+];
+
+/// The keybinds every app of the desktop has: a key, alone or with modifiers. Enter, Escape, Space and the arrows are
+/// fixed. An app embeds it in its own config (`#[serde(flatten)]`) next to the keys of its own.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Keymap {
+    /// Opens the search field of the focused region.
+    pub search: Bind,
+    /// Opens the sort list of the focused region.
+    pub sort: Bind,
+    /// Shows the list of keybinds.
+    pub help: Bind,
+    /// Switches between the split view and one region at a time.
+    pub view: Bind,
+    /// Opens the options of the highlighted item.
+    pub options: Bind,
+    /// The motion keys: up, left, down, right (like `w a s d`). They move the highlight; with Shift they focus the
+    /// region that way.
+    pub motion: [Bind; 4],
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        let key = |k: &str| k.parse().expect("a default key");
+        Self {
+            search: key("f"),
+            sort: key("s"),
+            help: key("?"),
+            view: key("v"),
+            options: key(";"),
+            motion: ["i", "j", "k", "l"].map(key),
+        }
+    }
+}
+
+impl Keymap {
+    /// The motion keys, each with its direction.
+    pub fn motions(&self) -> [(Direction, &Bind); 4] {
+        std::array::from_fn(|i| (Direction::ALL[i], &self.motion[i]))
+    }
+
+    /// The binds that focus a region: the motion keys with Shift.
+    pub fn focus(&self) -> [(Direction, Bind); 4] {
+        self.motions().map(|(way, bind)| (way, bind.shifted()))
+    }
+
+    /// The motion keys as shown, for a list of keybinds: `I J K L`.
+    pub fn motion_label(&self) -> String {
+        self.motion.each_ref().map(Bind::label).join(" ")
+    }
+
+    /// No two binds may be the same, and none may be a key that is taken. `extra` are the app's own keys, as (name,
+    /// bind), checked with these.
+    pub fn check(&self, extra: &[(&str, &Bind)]) -> Result<(), String> {
+        let mut all = vec![
+            ("search", &self.search),
+            ("sort", &self.sort),
+            ("help", &self.help),
+            ("view", &self.view),
+            ("options", &self.options),
+        ];
+        all.extend(extra.iter().copied());
+        let focus = self.focus();
+        all.extend(self.motion.iter().map(|bind| ("motion", bind)));
+        all.extend(focus.iter().map(|(_, bind)| ("motion with Shift", bind)));
+        let taken: Vec<Bind> = TAKEN.iter().filter_map(|t| t.parse().ok()).collect();
+        for (i, (a, ka)) in all.iter().enumerate() {
+            if taken.contains(ka) {
+                return Err(format!("keys.{a}: {} is already in use", ka.label()));
+            }
+            if let Some((b, _)) = all[i + 1..].iter().find(|(_, kb)| kb == ka) {
+                return Err(format!("keys.{a} and keys.{b} must be different"));
+            }
+        }
+        Ok(())
     }
 }
 

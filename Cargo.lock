@@ -757,6 +757,7 @@ dependencies = [
 name = "deskkit-core"
 version = "0.1.0"
 dependencies = [
+ "nucleo-matcher",
  "serde",
 ]
 
@@ -1383,6 +1384,7 @@ name = "gallery"
 version = "0.1.0"
 dependencies = [
  "deskkit",
+ "deskkit-core",
  "eframe",
  "egui",
  "egui_kittest",
@@ -1944,7 +1946,6 @@ dependencies = [
  "fastframe-now-playing",
  "image",
  "mpd",
- "nucleo-matcher",
  "serde",
  "toml",
 ]

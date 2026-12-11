@@ -8,14 +8,7 @@ use crate::{
     player::{Cmd, Track, fmt_time},
 };
 
-/// A label with a capital first letter, for the names of the sorts, the options and the details.
-pub fn capitalized(label: &str) -> String {
-    let mut label = label.to_string();
-    if let Some(first) = label.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    label
-}
+pub use deskkit_core::text::capitalized;
 
 /// What the options of an item can do with it.
 pub enum Action {
